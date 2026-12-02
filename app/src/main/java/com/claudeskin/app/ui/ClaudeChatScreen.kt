@@ -7,6 +7,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +36,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -48,6 +51,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -76,6 +80,7 @@ fun ClaudeChatScreen(
     onInputChange: (String) -> Unit,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
+    onRetry: (String) -> Unit,
     selectedModel: OpenRouterModel?,
     onModelClick: () -> Unit,
     needsApiKey: Boolean,
@@ -86,10 +91,13 @@ fun ClaudeChatScreen(
 
     LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length) {
         if (messages.isNotEmpty()) {
+            val lastIndex = messages.lastIndex
             if (generating) {
-                listState.scrollToItem(messages.lastIndex)
+                // A large offset parks the list at the true bottom of a long,
+                // still-growing reply instead of its top edge.
+                listState.scrollToItem(lastIndex, scrollOffset = 100_000)
             } else {
-                listState.animateScrollToItem(messages.lastIndex)
+                listState.animateScrollToItem(lastIndex, scrollOffset = 100_000)
             }
         }
     }
@@ -127,14 +135,21 @@ fun ClaudeChatScreen(
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 items(messages, key = { it.id }) { message ->
+                    val isLast = message.id == messages.lastOrNull()?.id
                     val pending = message.role == "assistant" &&
                         message.content.isBlank() &&
+                        !message.isError &&
                         generating &&
-                        message.id == messages.lastOrNull()?.id
+                        isLast
                     when {
                         pending -> TypingIndicator()
-                        message.role == "assistant" && message.content.isBlank() -> Unit
-                        else -> MessageBubble(message = message)
+                        message.role == "assistant" && message.content.isBlank() && !message.isError -> Unit
+                        else -> MessageBubble(
+                            message = message,
+                            streaming = generating && isLast && message.role == "assistant",
+                            onRetry = onRetry,
+                            onChooseModel = onModelClick,
+                        )
                     }
                 }
             }
@@ -168,7 +183,12 @@ fun ClaudeChatScreen(
 }
 
 @Composable
-fun MessageBubble(message: ChatMessage) {
+fun MessageBubble(
+    message: ChatMessage,
+    streaming: Boolean = false,
+    onRetry: (String) -> Unit = {},
+    onChooseModel: () -> Unit = {},
+) {
     if (message.role == "user") {
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -196,16 +216,71 @@ fun MessageBubble(message: ChatMessage) {
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.Start,
         ) {
-            MarkdownMessage(content = message.content)
+            if (message.content.isNotBlank()) {
+                MarkdownMessage(content = message.content)
+            }
+            if (streaming && message.content.isNotBlank()) {
+                Spacer(modifier = Modifier.size(6.dp))
+                StreamingMark()
+            }
+            if (message.isError) {
+                if (message.content.isNotBlank()) {
+                    Spacer(modifier = Modifier.size(10.dp))
+                }
+                ErrorReply(
+                    message = message,
+                    onRetry = onRetry,
+                    onChooseModel = onChooseModel,
+                )
+            }
         }
     }
+}
+
+/** Small rotating starburst shown under text while tokens are arriving. */
+@Composable
+fun StreamingMark() {
+    val transition = rememberInfiniteTransition(label = "streaming")
+    val rotation by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2600, easing = LinearEasing),
+        ),
+        label = "streamingRotation",
+    )
+    val pulse by transition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 800, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "streamingPulse",
+    )
+    ClaudeStarburst(
+        modifier = Modifier
+            .size(15.dp)
+            .graphicsLayer {
+                rotationZ = rotation
+                alpha = pulse
+            },
+    )
 }
 
 @Composable
 fun TypingIndicator() {
     val transition = rememberInfiniteTransition(label = "thinking")
+    val rotation by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = LinearEasing),
+        ),
+        label = "thinkingRotation",
+    )
     val pulse by transition.animateFloat(
-        initialValue = 0.35f,
+        initialValue = 0.4f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 750, easing = LinearEasing),
@@ -214,11 +289,122 @@ fun TypingIndicator() {
         ),
         label = "thinkingPulse",
     )
-    ClaudeStarburst(
-        modifier = Modifier
-            .size(22.dp)
-            .alpha(pulse),
-    )
+    Box(
+        modifier = Modifier.size(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        ClaudeStarburst(
+            modifier = Modifier
+                .size(24.dp)
+                .graphicsLayer {
+                    rotationZ = rotation
+                    alpha = pulse
+                },
+        )
+    }
+}
+
+@Composable
+private fun ErrorReply(
+    message: ChatMessage,
+    onRetry: (String) -> Unit,
+    onChooseModel: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = Color(0xFFFBF1EC),
+        border = BorderStroke(1.dp, ClaudeOrange.copy(alpha = 0.28f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Outlined.ErrorOutline,
+                    contentDescription = null,
+                    tint = ClaudeOrange,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(
+                    text = "Couldn't reach the model",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 15.sp,
+                    ),
+                    color = ClaudeDark,
+                )
+            }
+
+            if (!message.errorCode.isNullOrBlank()) {
+                Spacer(modifier = Modifier.size(10.dp))
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = Color.White.copy(alpha = 0.75f),
+                    border = BorderStroke(1.dp, ClaudeOrange.copy(alpha = 0.22f)),
+                ) {
+                    Text(
+                        text = message.errorCode,
+                        style = TextStyle(
+                            fontFamily = FontFamily.Monospace,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        color = ClaudeDark,
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    )
+                }
+            }
+
+            if (!message.errorDetail.isNullOrBlank()) {
+                Spacer(modifier = Modifier.size(9.dp))
+                Text(
+                    text = message.errorDetail,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ClaudeMuted,
+                )
+            }
+
+            Spacer(modifier = Modifier.size(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = CircleShape,
+                    color = ClaudeDark,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { onRetry(message.id) },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(modifier = Modifier.size(6.dp))
+                        Text(
+                            text = "Retry",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color.White,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.size(14.dp))
+                Text(
+                    text = "Change model",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ClaudeDark,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onChooseModel)
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
 }
 
 private fun greeting(): String {

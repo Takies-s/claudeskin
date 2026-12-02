@@ -58,6 +58,7 @@ fun ClaudeModelSheet(
     models: List<OpenRouterModel>,
     selectedModelId: String,
     onSelect: (String) -> Unit,
+    onRefreshModels: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     if (!visible) return
@@ -79,6 +80,7 @@ fun ClaudeModelSheet(
         onDismissRequest = onDismiss,
         containerColor = ClaudeCream,
         shape = RoundedCornerShape(28.dp),
+        dragHandle = null,
     ) {
         Column(
             modifier = Modifier
@@ -178,12 +180,29 @@ fun ClaudeModelSheet(
                         .padding(horizontal = 32.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = "Add your OpenRouter API key in Settings to load the model catalog.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ClaudeMuted,
-                        textAlign = TextAlign.Center,
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "No models loaded yet. Check your OpenRouter key and connection.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ClaudeMuted,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(modifier = Modifier.size(16.dp))
+                        Surface(
+                            shape = CircleShape,
+                            color = ClaudeOrange,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable(onClick = onRefreshModels),
+                        ) {
+                            Text(
+                                text = "Load models",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                            )
+                        }
+                    }
                 }
             } else {
                 LazyColumn(

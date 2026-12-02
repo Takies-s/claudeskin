@@ -11,23 +11,31 @@ API key**.
 ## Features
 
 - **Chat** — cream `#FAF9F5` canvas, serif assistant prose, right-aligned user
-  bubbles (`#F0EEE6`), Markdown rendering with copyable code cards, pulsing
-  starburst "thinking" indicator, smart auto-scroll.
+  bubbles (`#F0EEE6`), Markdown rendering with copyable code cards, rotating
+  starburst "thinking" indicator, rotating starburst while tokens stream, smart
+  auto-scroll to the bottom of long replies, and in-chat error cards with the
+  upstream error code plus a Retry action.
 - **Empty state** — orange 16-ray Claude starburst and a serif time-of-day
   greeting.
 - **Composer** — white rounded card with `+` button, model pill, mic button, and
   a dark voice button that becomes an orange send arrow when you type. Stop
   button cancels an in-flight response. Disclaimer underneath.
 - **Top bar** — circular hamburger on the left, white pill with new-chat and
-  overflow on the right.
+  overflow on the right. Overflow menu is anchored under the overflow button and
+  restyled with Claude colors (no default Material surfaces).
 - **Drawer** — Claude wordmark, Chats/Projects/Code/Artifacts/Dispatch/Cowork,
   Recents, local account row, dark "New chat" pill. Unimplemented sections show a
   toast.
 - **Model picker** — searchable bottom sheet over the **full OpenRouter catalog**
   (`GET /api/v1/models`, text-output models only). Anthropic models pinned first,
-  provider + free badge on each row, checkmark on the active model.
+  provider + free badge on each row, checkmark on the active model. Includes a
+  refresh action when the catalog fails to load.
 - **Settings** — OpenRouter key stored only in app-private `SharedPreferences`,
-  default model, catalog reload.
+  default model, catalog reload, Claude-styled text field.
+- **Errors** — typed OpenRouter exceptions keep the HTTP status and the upstream
+  error code/provider, and both transport failures and model-upstream failures are
+  rendered as assistant error cards ("Couldn't reach the model" with the code and
+  detail, Retry / Change model actions) instead of silently dropping the reply.
 - **Persistence** — conversations saved as JSON in app-private storage; partial
   replies are kept when you stop or switch chats.
 - **Launch** — themed splash with the Claude mark.
@@ -41,11 +49,11 @@ The prebuilt debug APK is at:
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-For convenience, a byte-identical copy sits at `ClaudeSkin-1.1.apk` in the repo
+For convenience, a byte-identical copy sits at `ClaudeSkin-1.2.apk` in the repo
 root. Side-load it over USB:
 
 ```bash
-adb install -r ClaudeSkin-1.1.apk
+adb install -r ClaudeSkin-1.2.apk
 ```
 
 Or copy the APK to the phone and open it (allow "install unknown apps" for your
@@ -85,8 +93,8 @@ Run static checks with `gradle lintDebug` and unit-test compilation with
 ```
 app/src/main/java/com/claudeskin/app/
   MainActivity.kt              edge-to-edge host
-  data/OpenRouter.kt           OkHttp SSE client + model catalog
-  data/Models.kt               ChatMessage / Conversation / OpenRouterModel
+  data/OpenRouter.kt           OkHttp SSE client, typed error exceptions, model catalog
+  data/ChatModels.kt           ChatMessage / Conversation / OpenRouterModel
   theme/ClaudeTheme.kt         colors, shapes, typography
   ui/ClaudeApp.kt              scaffold, top bar, navigation, overflow
   ui/ClaudeChatScreen.kt       message list, empty state, composer
@@ -107,8 +115,8 @@ references/                    reference library + manifest (not packaged)
 - One conversation is generated at a time; switching chats stops the stream and
   keeps the partial reply.
 - Batch and non-text OpenRouter endpoints are hidden from the picker.
-- Streaming relies on OpenRouter's SSE format; provider-side moderation or
-  upstream errors surface as a snackbar.
+- Streaming relies on OpenRouter's SSE format; failures surface as in-chat error
+  cards with retry instead of being swallowed.
 
 ## References
 

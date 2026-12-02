@@ -8,12 +8,14 @@ import androidx.lifecycle.viewModelScope
 import com.claudeskin.app.data.ChatMessage
 import com.claudeskin.app.data.Conversation
 import com.claudeskin.app.data.OpenRouter
+import com.claudeskin.app.data.OpenRouterException
 import com.claudeskin.app.data.OpenRouterModel
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.reflect.TypeToken
 import java.io.File
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,6 +58,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
 
     private var activeCall: okhttp3.Call? = null
     private var generationId: String? = null
+    private var catalogLoading = false
 
     init {
         _apiKey.value = prefs.getString(PREF_API_KEY, "") ?: ""
@@ -142,10 +145,11 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
 
     fun refreshModels() {
         val key = _apiKey.value
-        if (key.isBlank()) {
-            _models.value = emptyList()
+        if (key.isBlank() || catalogLoading) {
+            if (key.isBlank()) _models.value = emptyList()
             return
         }
+        catalogLoading = true
         viewModelScope.launch {
             try {
                 val fetched = OpenRouter.fetchModels(key)
@@ -155,8 +159,17 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
                     val preferred = sorted.firstOrNull { it.id.startsWith("anthropic/") } ?: sorted.first()
                     setSelectedModel(preferred.id)
                 }
-            } catch (_: Exception) {
-                _error.value = "Could not load the model catalog. Check your API key and connection."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val detail = if (e is OpenRouterException) {
+                    "${e.displayCode()} — ${e.displayDetail()}"
+                } else {
+                    e.message ?: "Check your API key and connection."
+                }
+                _error.value = "Couldn't load the model catalog. $detail"
+            } finally {
+                catalogLoading = false
             }
         }
     }
@@ -184,18 +197,17 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
-        val convoId = _activeId.value?.takeIf { id -> _conversations.value.any { it.id == id } }
-            ?: run {
-                val convo = Conversation(
-                    id = UUID.randomUUID().toString(),
-                    title = trimmed.take(60),
-                    messages = emptyList(),
-                    updatedAt = System.currentTimeMillis(),
-                )
-                _conversations.update { it + convo }
-                _activeId.value = convo.id
-                convo.id
-            }
+        val existing = _activeId.value?.takeIf { id -> _conversations.value.any { it.id == id } }
+        if (existing == null) {
+            val convo = Conversation(
+                id = UUID.randomUUID().toString(),
+                title = trimmed.take(60),
+                messages = emptyList(),
+                updatedAt = System.currentTimeMillis(),
+            )
+            _conversations.update { it + convo }
+            _activeId.value = convo.id
+        }
         val modelId = _selectedModelId.value
 
         val userMsg = ChatMessage(id = UUID.randomUUID().toString(), role = "user", content = trimmed, modelId = modelId)
@@ -203,49 +215,112 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
 
         val newMessages = _messages.value + userMsg + assistantMsg
         commitMessages(newMessages)
-        _generating.value = true
         _input.value = ""
-        generationId = assistantMsg.id
 
-        val history = newMessages
-            .filter { it.content.isNotBlank() }
+        val history = historyOf(newMessages)
+        startGeneration(history, modelId, assistantMsg)
+    }
+
+    /** Re-sends the user turn that produced [errorMessageId], replacing the failed reply. */
+    fun retry(errorMessageId: String) {
+        if (_generating.value) return
+        val list = _messages.value
+        val index = list.indexOfFirst { it.id == errorMessageId }
+        if (index <= 0) return
+        val base = list.take(index)
+        if (base.none { it.role == "user" }) return
+        if (_apiKey.value.isBlank()) {
+            _error.value = "Add your OpenRouter API key in Settings first."
+            return
+        }
+
+        val modelId = _selectedModelId.value
+        val assistantMsg = ChatMessage(
+            id = UUID.randomUUID().toString(),
+            role = "assistant",
+            content = "",
+            modelId = modelId,
+        )
+        commitMessages(base + assistantMsg)
+        startGeneration(historyOf(base), modelId, assistantMsg)
+    }
+
+    private fun historyOf(messages: List<ChatMessage>): List<Map<String, String>> =
+        messages
+            .filter { !it.isError && it.content.isNotBlank() }
             .map { mapOf("role" to it.role, "content" to it.content) }
 
-        val call = OpenRouter.streamChat(_apiKey.value, modelId, history, object : OpenRouter.StreamCallback {
-            override fun onToken(token: String) {
-                if (generationId != assistantMsg.id) return
-                _messages.update { list ->
-                    list.map { if (it.id == assistantMsg.id) it.copy(content = it.content + token) else it }
-                }
-                syncActiveConversation()
-            }
-
-            override fun onComplete() {
-                if (generationId != assistantMsg.id) return
-                _generating.value = false
-                generationId = null
-                activeCall = null
-                saveChats()
-            }
-
-            override fun onError(error: Exception) {
-                if (generationId != assistantMsg.id) return
-                _generating.value = false
-                generationId = null
-                activeCall = null
-                val last = _messages.value.lastOrNull()
-                if (last != null && last.id == assistantMsg.id && last.content.isBlank()) {
-                    commitMessages(
-                        _messages.value.filterNot { it.id == assistantMsg.id },
-                    )
-                    _error.value = "Couldn't reach the model. ${error.message ?: "Check your connection and API key."}"
-                } else {
+    private fun startGeneration(
+        history: List<Map<String, String>>,
+        modelId: String,
+        assistantMsg: ChatMessage,
+    ) {
+        _generating.value = true
+        generationId = assistantMsg.id
+        activeCall = OpenRouter.streamChat(
+            _apiKey.value,
+            modelId,
+            history,
+            object : OpenRouter.StreamCallback {
+                override fun onToken(token: String) {
+                    if (generationId != assistantMsg.id) return
+                    _messages.update { list ->
+                        list.map { if (it.id == assistantMsg.id) it.copy(content = it.content + token) else it }
+                    }
                     syncActiveConversation()
-                    saveChats()
+                }
+
+                override fun onComplete() {
+                    if (generationId != assistantMsg.id) return
+                    finishGeneration(assistantMsg.id)
+                    val msg = _messages.value.firstOrNull { it.id == assistantMsg.id }
+                    if (msg != null && !msg.isError && msg.content.isBlank()) {
+                        markFailed(
+                            assistantMsg.id,
+                            "HTTP 200 · empty_response",
+                            "The model returned an empty response. It may be unavailable right now — try another model or retry.",
+                        )
+                    } else {
+                        syncActiveConversation()
+                        saveChats()
+                    }
+                }
+
+                override fun onError(error: Exception) {
+                    if (generationId != assistantMsg.id) return
+                    finishGeneration(assistantMsg.id)
+                    val api = error as? OpenRouterException
+                    val code = api?.displayCode() ?: "NETWORK"
+                    val detail = api?.displayDetail()
+                        ?: error.message
+                        ?: "Check your connection and API key, then try again."
+                    markFailed(assistantMsg.id, code, detail)
+                    _error.value = "$code — $detail"
+                }
+            },
+        )
+    }
+
+    private fun finishGeneration(id: String) {
+        if (generationId == id) {
+            generationId = null
+            activeCall = null
+            _generating.value = false
+        }
+    }
+
+    private fun markFailed(id: String, code: String, detail: String) {
+        _messages.update { list ->
+            list.map {
+                if (it.id == id) {
+                    it.copy(isError = true, errorCode = code, errorDetail = detail)
+                } else {
+                    it
                 }
             }
-        })
-        activeCall = call
+        }
+        syncActiveConversation()
+        saveChats()
     }
 
     fun clearError() {
@@ -253,10 +328,17 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun stopGenerating() {
+        val id = generationId
         generationId = null
         activeCall?.cancel()
         activeCall = null
         _generating.value = false
+        if (id != null) {
+            val msg = _messages.value.firstOrNull { it.id == id }
+            if (msg != null && msg.content.isBlank()) {
+                _messages.update { list -> list.filterNot { it.id == id } }
+            }
+        }
         syncActiveConversation()
         saveChats()
     }

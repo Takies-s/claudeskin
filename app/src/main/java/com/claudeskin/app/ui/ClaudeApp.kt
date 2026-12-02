@@ -1,8 +1,15 @@
 package com.claudeskin.app.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -12,14 +19,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddComment
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreHoriz
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -37,12 +45,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import com.claudeskin.app.data.OpenRouterModel
 import com.claudeskin.app.theme.ClaudeCream
 import com.claudeskin.app.theme.ClaudeDark
+import com.claudeskin.app.theme.ClaudeMuted
+import com.claudeskin.app.theme.ClaudeOutline
 import kotlinx.coroutines.launch
 
 enum class ClaudeScreen {
@@ -101,7 +121,18 @@ fun ClaudeApp() {
                         viewModel.newChat()
                         screen = ClaudeScreen.Chat
                     },
-                    onOverflowClick = { overflowOpen = true },
+                    overflowOpen = overflowOpen,
+                    onOverflowClick = { overflowOpen = !overflowOpen },
+                    onOverflowDismiss = { overflowOpen = false },
+                    canClear = messages.isNotEmpty(),
+                    onClearChat = {
+                        overflowOpen = false
+                        viewModel.clearConversation()
+                    },
+                    onOpenSettings = {
+                        overflowOpen = false
+                        screen = ClaudeScreen.Settings
+                    },
                 )
             }
         },
@@ -122,6 +153,7 @@ fun ClaudeApp() {
                         onInputChange = { viewModel.updateInput(it) },
                         onSend = { text -> viewModel.send(text) },
                         onStop = { viewModel.stopGenerating() },
+                        onRetry = { id -> viewModel.retry(id) },
                         selectedModel = selectedModel,
                         onModelClick = { modelSheetOpen = true },
                         needsApiKey = apiKey.isBlank(),
@@ -175,25 +207,8 @@ fun ClaudeApp() {
             viewModel.setSelectedModel(modelId)
             modelSheetOpen = false
         },
+        onRefreshModels = { viewModel.refreshModels() },
         onDismiss = { modelSheetOpen = false },
-    )
-
-    ClaudeOverflowMenu(
-        open = overflowOpen,
-        onDismiss = { overflowOpen = false },
-        onNewChat = {
-            overflowOpen = false
-            viewModel.newChat()
-            screen = ClaudeScreen.Chat
-        },
-        onOpenSettings = {
-            overflowOpen = false
-            screen = ClaudeScreen.Settings
-        },
-        onClearChat = {
-            overflowOpen = false
-            viewModel.clearConversation()
-        },
     )
 }
 
@@ -201,7 +216,12 @@ fun ClaudeApp() {
 fun ClaudeTopBar(
     onMenuClick: () -> Unit,
     onNewChat: () -> Unit,
+    overflowOpen: Boolean,
     onOverflowClick: () -> Unit,
+    onOverflowDismiss: () -> Unit,
+    canClear: Boolean,
+    onClearChat: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -224,12 +244,7 @@ fun ClaudeTopBar(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Filled.Menu,
-                    contentDescription = "Open menu",
-                    tint = ClaudeDark,
-                    modifier = Modifier.size(20.dp),
-                )
+                ClaudeMenuGlyph(modifier = Modifier.size(19.dp))
             }
         }
 
@@ -259,18 +274,139 @@ fun ClaudeTopBar(
                         modifier = Modifier.size(21.dp),
                     )
                 }
-                Box(
+
+                Box {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onOverflowClick),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.MoreHoriz,
+                            contentDescription = "More options",
+                            tint = ClaudeDark,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+
+                    ClaudeOverflowMenu(
+                        open = overflowOpen,
+                        onDismiss = onOverflowDismiss,
+                        canClear = canClear,
+                        onNewChat = {
+                            onOverflowDismiss()
+                            onNewChat()
+                        },
+                        onClearChat = onClearChat,
+                        onOpenSettings = onOpenSettings,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Three hand-drawn-feeling rules, matching the reference hamburger. */
+@Composable
+private fun ClaudeMenuGlyph(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = h * 0.11f
+        val xs = w * 0.08f
+        val topLen = w * 0.76f
+        val midLen = w * 0.84f
+        val botLen = w * 0.64f
+        drawLine(
+            color = ClaudeDark,
+            start = Offset(xs, h * 0.22f),
+            end = Offset(xs + topLen, h * 0.22f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = ClaudeDark,
+            start = Offset(xs, h * 0.5f),
+            end = Offset(xs + midLen, h * 0.5f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = ClaudeDark,
+            start = Offset(xs, h * 0.78f),
+            end = Offset(xs + botLen, h * 0.78f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+fun ClaudeOverflowMenu(
+    open: Boolean,
+    onDismiss: () -> Unit,
+    canClear: Boolean,
+    onNewChat: () -> Unit,
+    onClearChat: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
+    if (!open) return
+
+    val density = LocalDensity.current
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+
+    Popup(
+        alignment = Alignment.TopEnd,
+        offset = IntOffset(0, with(density) { 48.dp.roundToPx() }),
+        onDismissRequest = onDismiss,
+        properties = PopupProperties(
+            focusable = true,
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true,
+        ),
+    ) {
+        AnimatedVisibility(
+            visible = shown,
+            enter = fadeIn(animationSpec = tween(110)) +
+                scaleIn(
+                    animationSpec = tween(130),
+                    initialScale = 0.93f,
+                    transformOrigin = TransformOrigin(1f, 0f),
+                ),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xFFFCFBF8),
+                border = BorderStroke(1.dp, ClaudeOutline),
+                shadowElevation = 12.dp,
+            ) {
+                Column(
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onOverflowClick),
-                    contentAlignment = Alignment.Center,
+                        .width(236.dp)
+                        .padding(vertical = 6.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.MoreHoriz,
-                        contentDescription = "More options",
-                        tint = ClaudeDark,
-                        modifier = Modifier.size(20.dp),
+                    OverflowMenuRow(
+                        icon = Icons.Filled.AddComment,
+                        label = "New chat",
+                        onClick = onNewChat,
+                    )
+                    OverflowMenuRow(
+                        icon = Icons.Outlined.DeleteOutline,
+                        label = "Clear conversation",
+                        enabled = canClear,
+                        onClick = onClearChat,
+                    )
+                    HorizontalDivider(
+                        color = ClaudeOutline,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+                    )
+                    OverflowMenuRow(
+                        icon = Icons.Outlined.Settings,
+                        label = "Settings",
+                        onClick = onOpenSettings,
                     )
                 }
             }
@@ -279,24 +415,33 @@ fun ClaudeTopBar(
 }
 
 @Composable
-fun ClaudeOverflowMenu(
-    open: Boolean,
-    onDismiss: () -> Unit,
-    onNewChat: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onClearChat: () -> Unit,
+private fun OverflowMenuRow(
+    icon: ImageVector,
+    label: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
 ) {
-    Box(modifier = Modifier.fillMaxSize()) {
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = onDismiss,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 52.dp, end = 12.dp),
-        ) {
-            DropdownMenuItem(text = { Text(text = "New chat") }, onClick = onNewChat)
-            DropdownMenuItem(text = { Text(text = "Clear conversation") }, onClick = onClearChat)
-            DropdownMenuItem(text = { Text(text = "Settings") }, onClick = onOpenSettings)
-        }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp)
+            .alpha(if (enabled) 1f else 0.38f),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = ClaudeDark,
+            modifier = Modifier.size(19.dp),
+        )
+        Spacer(modifier = Modifier.size(12.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
+            color = ClaudeDark,
+        )
     }
 }

@@ -13,6 +13,11 @@ data class ChatMessage(
     val role: String, // "user" | "assistant"
     val content: String,
     val modelId: String? = null,
+    val isError: Boolean = false,
+    /** Short machine-readable label, e.g. "HTTP 404 · model_not_found". */
+    val errorCode: String? = null,
+    /** Human-readable upstream message. */
+    val errorDetail: String? = null,
 )
 
 data class Conversation(
