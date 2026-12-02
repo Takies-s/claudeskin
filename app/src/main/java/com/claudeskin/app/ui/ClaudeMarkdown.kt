@@ -218,7 +218,6 @@ private fun AnnotatedString.Builder.appendInline(text: String) {
                         SpanStyle(
                             fontFamily = FontFamily.Monospace,
                             background = Color(0xFFEDEBE4),
-                            fontSize = 14.sp,
                         ),
                     )
                     append(text.substring(i + 1, end))
