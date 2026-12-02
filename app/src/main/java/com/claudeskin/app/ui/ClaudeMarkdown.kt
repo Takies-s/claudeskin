@@ -166,9 +166,28 @@ private val RuleRegex = Regex("^[-*_]{3,}$")
 
 private fun markdownAnnotated(text: String): AnnotatedString = buildAnnotatedString {
     val lines = text.split('\n')
-    lines.forEachIndexed { index, line ->
+    lines.forEachIndexed { index, rawLine ->
+        val isQuote = rawLine.trimStart().startsWith(">")
+        val line = if (isQuote) {
+            rawLine.trimStart().substringAfter(">").trim()
+        } else {
+            rawLine.trimEnd()
+        }
         val heading = HeadingRegex.find(line)
+        val ordered = Regex("^(\\d{1,9})[.)]\\s+(.*)$").find(line.trim())
+        val orderedNum = ordered?.groupValues?.get(1).orEmpty()
+        val orderedText = ordered?.groupValues?.get(2).orEmpty()
         when {
+            isQuote -> {
+                pushStyle(
+                    SpanStyle(
+                        fontStyle = FontStyle.Italic,
+                        color = ClaudeMuted,
+                    ),
+                )
+                appendInline(line)
+                pop()
+            }
             RuleRegex.matches(line.trim()) -> Unit
             heading != null -> {
                 val level = heading.groupValues[1].length
@@ -180,6 +199,11 @@ private fun markdownAnnotated(text: String): AnnotatedString = buildAnnotatedStr
                 pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = size))
                 append(heading.groupValues[2])
                 pop()
+            }
+            ordered != null -> {
+                append(orderedNum)
+                append(".  ")
+                appendInline(orderedText)
             }
             line.startsWith("- ") -> {
                 append("•  ")
