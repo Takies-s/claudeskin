@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -92,7 +92,8 @@ fun ClaudeDrawer(
         ) {
             Column(
                 modifier = Modifier
-                    .width(320.dp)
+                    .fillMaxWidth(0.88f)
+                    .widthIn(max = 340.dp)
                     .fillMaxHeight()
                     .background(ClaudeCream)
                     .statusBarsPadding(),

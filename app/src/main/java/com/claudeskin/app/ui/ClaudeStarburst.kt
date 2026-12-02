@@ -31,13 +31,29 @@ fun ClaudeStarburst(
             val angle = (Math.PI * 2.0 * i / rays).toFloat()
             val dx = cos(angle)
             val dy = sin(angle)
+            val length = RayLengths[i % RayLengths.size]
+            val width = RayWidths[i % RayWidths.size]
             drawLine(
                 color = color,
                 start = Offset(center.x + dx * inner, center.y + dy * inner),
-                end = Offset(center.x + dx * outer, center.y + dy * outer),
-                strokeWidth = stroke,
+                end = Offset(center.x + dx * outer * length, center.y + dy * outer * length),
+                strokeWidth = stroke * width,
                 cap = StrokeCap.Round,
             )
         }
     }
 }
+
+private val RayLengths = floatArrayOf(
+    0.92f, 0.74f, 0.86f, 0.70f,
+    1.00f, 0.80f, 0.72f, 0.90f,
+    0.96f, 0.74f, 0.84f, 0.72f,
+    0.98f, 0.80f, 0.70f, 0.88f,
+)
+
+private val RayWidths = floatArrayOf(
+    1.00f, 0.82f, 0.95f, 0.78f,
+    1.05f, 0.88f, 0.76f, 0.96f,
+    1.00f, 0.82f, 0.92f, 0.78f,
+    1.02f, 0.86f, 0.74f, 0.94f,
+)

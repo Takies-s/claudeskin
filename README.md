@@ -31,6 +31,7 @@ API key**.
 - **Persistence** — conversations saved as JSON in app-private storage; partial
   replies are kept when you stop or switch chats.
 - **Launch** — themed splash with the Claude mark.
+- **Phone-first** — portrait-locked, with controls that resize for narrow screens.
 
 ## Install the APK
 
@@ -40,11 +41,11 @@ The prebuilt debug APK is at:
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-For convenience, a byte-identical copy sits at `ClaudeSkin-1.0.apk` in the repo
+For convenience, a byte-identical copy sits at `ClaudeSkin-1.1.apk` in the repo
 root. Side-load it over USB:
 
 ```bash
-adb install -r ClaudeSkin-1.0.apk
+adb install -r ClaudeSkin-1.1.apk
 ```
 
 Or copy the APK to the phone and open it (allow "install unknown apps" for your

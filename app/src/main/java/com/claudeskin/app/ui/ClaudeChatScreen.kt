@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -47,10 +48,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.claudeskin.app.data.ChatMessage
@@ -232,22 +235,23 @@ fun ClaudeEmptyState(
     needsApiKey: Boolean,
     onOpenSettings: () -> Unit,
 ) {
+    val compact = LocalConfiguration.current.screenWidthDp < 360
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 32.dp),
+            .padding(horizontal = if (compact) 24.dp else 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        ClaudeStarburst(modifier = Modifier.size(38.dp))
+        ClaudeStarburst(modifier = Modifier.size(if (compact) 34.dp else 38.dp))
         Spacer(modifier = Modifier.size(18.dp))
         Text(
             text = greeting(),
             style = TextStyle(
                 fontFamily = FontFamily.Serif,
                 fontWeight = FontWeight.Normal,
-                fontSize = 28.sp,
-                lineHeight = 36.sp,
+                fontSize = if (compact) 25.sp else 28.sp,
+                lineHeight = if (compact) 32.sp else 36.sp,
                 color = ClaudeDark,
             ),
             textAlign = TextAlign.Center,
@@ -283,6 +287,10 @@ fun ClaudeComposer(
     onMicClick: () -> Unit,
 ) {
     val canSend = value.trim().isNotEmpty() && !generating
+    val compact = LocalConfiguration.current.screenWidthDp < 360
+    val controlSize = if (compact) 38.dp else 42.dp
+    val sendSize = if (compact) 42.dp else 46.dp
+    val modelMaxWidth = if (compact) 104.dp else 190.dp
 
     Surface(
         modifier = Modifier
@@ -331,7 +339,7 @@ fun ClaudeComposer(
                     shape = CircleShape,
                     color = ClaudeSurfaceVariant,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(controlSize)
                         .clip(CircleShape)
                         .clickable(onClick = onAddClick),
                 ) {
@@ -343,7 +351,7 @@ fun ClaudeComposer(
                             imageVector = Icons.Filled.Add,
                             contentDescription = "Add content",
                             tint = ClaudeDark,
-                            modifier = Modifier.size(21.dp),
+                            modifier = Modifier.size(if (compact) 19.dp else 21.dp),
                         )
                     }
                 }
@@ -351,17 +359,18 @@ fun ClaudeComposer(
                 Spacer(modifier = Modifier.size(8.dp))
 
                 Surface(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = CircleShape,
                     color = ClaudeSurfaceVariant,
                     modifier = Modifier
-                        .heightIn(min = 40.dp)
-                        .clip(RoundedCornerShape(20.dp))
+                        .height(controlSize)
+                        .widthIn(max = modelMaxWidth)
+                        .clip(CircleShape)
                         .clickable(onClick = onModelClick),
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .padding(horizontal = 16.dp),
+                            .padding(horizontal = if (compact) 12.dp else 16.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -369,17 +378,19 @@ fun ClaudeComposer(
                             style = MaterialTheme.typography.labelLarge,
                             color = ClaudeDark,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
 
+                Spacer(modifier = Modifier.size(8.dp))
                 Spacer(modifier = Modifier.weight(1f))
 
                 Surface(
                     shape = CircleShape,
                     color = ClaudeSurfaceVariant,
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(controlSize)
                         .clip(CircleShape)
                         .clickable(onClick = onMicClick),
                 ) {
@@ -391,12 +402,12 @@ fun ClaudeComposer(
                             imageVector = Icons.Filled.Mic,
                             contentDescription = "Voice input",
                             tint = ClaudeDark,
-                            modifier = Modifier.size(19.dp),
+                            modifier = Modifier.size(if (compact) 18.dp else 19.dp),
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.size(8.dp))
+                Spacer(modifier = Modifier.size(6.dp))
 
                 Surface(
                     shape = CircleShape,
@@ -406,7 +417,7 @@ fun ClaudeComposer(
                         else -> ClaudeDark
                     },
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(sendSize)
                         .clip(CircleShape)
                         .clickable(enabled = generating || canSend || value.isBlank()) {
                             when {

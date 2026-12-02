@@ -15,9 +15,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddComment
 import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -216,7 +216,7 @@ fun ClaudeTopBar(
             color = Color.White,
             shadowElevation = 1.dp,
             modifier = Modifier
-                .size(40.dp)
+                .size(44.dp)
                 .clip(CircleShape)
                 .clickable(onClick = onMenuClick),
         ) {
@@ -239,7 +239,7 @@ fun ClaudeTopBar(
             shape = RoundedCornerShape(24.dp),
             color = Color.White,
             shadowElevation = 1.dp,
-            modifier = Modifier.height(40.dp),
+            modifier = Modifier.height(44.dp),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 2.dp),
@@ -247,27 +247,27 @@ fun ClaudeTopBar(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onNewChat),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.AddComment,
+                        imageVector = Icons.Filled.AddComment,
                         contentDescription = "New chat",
                         tint = ClaudeDark,
-                        modifier = Modifier.size(20.dp),
+                        modifier = Modifier.size(21.dp),
                     )
                 }
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(40.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onOverflowClick),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.MoreVert,
+                        imageVector = Icons.Filled.MoreHoriz,
                         contentDescription = "More options",
                         tint = ClaudeDark,
                         modifier = Modifier.size(20.dp),
