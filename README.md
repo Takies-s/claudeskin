@@ -9,6 +9,14 @@ Groq, Mistral, DeepSeek, xAI, Together, Ollama or any OpenAI-compatible server**
 > follows Anthropic's November 2026 Android redesign, and replies stream from
 > whichever OpenRouter model you pick.
 
+## What's new in 1.9
+
+- **Eight more providers**: Cerebras, Fireworks AI, Hugging Face (the Inference
+  Providers router), Moonshot Kimi, Alibaba Qwen (DashScope compatible mode),
+  NVIDIA NIM, Cohere and SambaNova. All speak the OpenAI-compatible surface the
+  skin already uses, so keys, catalogs and streaming just work; settings keep a
+  key and default model per provider as before.
+
 ## What's new in 1.8
 
 A fidelity and correctness pass: the empty state, the composer and the reply
@@ -65,9 +73,10 @@ and the details the November redesign added.
 
 ## What's new in 1.6
 
-- **Eleven providers, one skin.** OpenRouter plus Anthropic, OpenAI, Google
-  Gemini, Groq, Mistral, DeepSeek, xAI, Together, Ollama and any custom
-  OpenAI-compatible endpoint. Keys, base URLs and default models are remembered
+- **Nineteen providers, one skin.** OpenRouter plus Anthropic, OpenAI, Google
+  Gemini, Groq, Mistral, DeepSeek, xAI, Together, Cerebras, Fireworks AI,
+  Hugging Face, Moonshot Kimi, Alibaba Qwen, NVIDIA NIM, Cohere, SambaNova,
+  Ollama and any custom OpenAI-compatible endpoint. Keys, base URLs and default models are remembered
   per provider, so switching between a hosted API and a server on your desk
   doesn't wipe anything.
 - **Native Anthropic protocol** — Claude keys speak the Messages API directly
@@ -171,6 +180,14 @@ and the details the November redesign added.
 | DeepSeek | `api.deepseek.com/v1` | |
 | xAI | `api.x.ai/v1` | |
 | Together | `api.together.xyz/v1` | |
+| Cerebras | `api.cerebras.ai/v1` | wafer-scale speed, generous free tier |
+| Fireworks AI | `api.fireworks.ai/inference/v1` | |
+| Hugging Face | `router.huggingface.co/v1` | the Inference Providers router |
+| Moonshot Kimi | `api.moonshot.ai/v1` | |
+| Alibaba Qwen | `dashscope-intl.aliyuncs.com/compatible-mode/v1` | DashScope compatible mode |
+| NVIDIA NIM | `integrate.api.nvidia.com/v1` | |
+| Cohere | `api.cohere.ai/compatibility/v1` | OpenAI-compatible surface |
+| SambaNova | `api.sambanova.ai/v1` | |
 | Ollama | your machine, `:11434/v1` | no key; set the LAN address in Settings |
 | Custom | any `/v1` | vLLM, LM Studio, LiteLLM, a proxy |
 
@@ -190,8 +207,8 @@ Two builds are produced:
 Copies sit in the repo root:
 
 ```bash
-adb install -r ClaudeSkin-1.8.apk          # release, minified
-adb install -r ClaudeSkin-1.8-debug.apk    # debug
+adb install -r ClaudeSkin-1.9.apk          # release, minified
+adb install -r ClaudeSkin-1.9-debug.apk    # debug
 ```
 
 Or copy the APK to the phone and open it (allow "install unknown apps" for your
