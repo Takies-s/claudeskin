@@ -18,6 +18,7 @@ import com.claudeskin.app.data.OpenRouter
 import com.claudeskin.app.data.OpenRouterException
 import com.claudeskin.app.data.OpenRouterModel
 import com.claudeskin.app.data.Project
+import com.claudeskin.app.data.Provider
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.reflect.TypeToken
@@ -83,6 +84,12 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     private val _apiKey = MutableStateFlow("")
     val apiKey: StateFlow<String> = _apiKey.asStateFlow()
 
+    private val _provider = MutableStateFlow(Provider.OpenRouter)
+    val provider: StateFlow<Provider> = _provider.asStateFlow()
+
+    private val _baseUrl = MutableStateFlow("")
+    val baseUrl: StateFlow<String> = _baseUrl.asStateFlow()
+
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
@@ -95,9 +102,11 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     private val drafts = mutableMapOf<String, String>()
 
     init {
-        _apiKey.value = prefs.getString(PREF_API_KEY, "") ?: ""
-        _selectedModelId.value =
-            prefs.getString(PREF_MODEL, OpenRouter.DEFAULT_MODEL) ?: OpenRouter.DEFAULT_MODEL
+        val savedProvider = Provider.fromId(prefs.getString(PREF_PROVIDER, null))
+        _provider.value = savedProvider
+        _apiKey.value = savedKey(savedProvider)
+        _baseUrl.value = prefs.getString(basePref(savedProvider), "") ?: ""
+        _selectedModelId.value = savedModel(savedProvider)
         _effort.value = runCatching {
             Effort.valueOf(prefs.getString(PREF_EFFORT, Effort.Medium.name) ?: Effort.Medium.name)
         }.getOrDefault(Effort.Medium)
@@ -334,10 +343,38 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         val clean = key.trim()
         if (clean == _apiKey.value) return
         _apiKey.value = clean
-        prefs.edit().putString(PREF_API_KEY, clean).apply()
+        prefs.edit().putString(keyPref(_provider.value), clean).apply()
         catalogStale = true
         _models.value = emptyList()
-        if (clean.isNotBlank()) refreshModels()
+        if (clean.isNotBlank() || !_provider.value.requiresKey) refreshModels()
+    }
+
+    fun setBaseUrl(url: String) {
+        val clean = url.trim()
+        if (clean == _baseUrl.value) return
+        _baseUrl.value = clean
+        prefs.edit().putString(basePref(_provider.value), clean).apply()
+        catalogStale = true
+        _models.value = emptyList()
+        refreshModels()
+    }
+
+    /**
+     * Switches provider, remembering a key, base URL and model per provider so
+     * moving between OpenRouter and a local server doesn't wipe either.
+     */
+    fun setProvider(provider: Provider) {
+        if (provider == _provider.value) return
+        stopGenerating()
+        _provider.value = provider
+        prefs.edit().putString(PREF_PROVIDER, provider.id).apply()
+        _apiKey.value = savedKey(provider)
+        _baseUrl.value = prefs.getString(basePref(provider), "") ?: ""
+        _selectedModelId.value = savedModel(provider)
+        _models.value = emptyList()
+        catalogStale = true
+        _error.value = null
+        refreshModels()
     }
 
     fun setEffort(effort: Effort) {
@@ -347,8 +384,27 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setSelectedModel(modelId: String) {
         _selectedModelId.value = modelId
-        prefs.edit().putString(PREF_MODEL, modelId).apply()
+        prefs.edit().putString(modelPref(_provider.value), modelId).apply()
     }
+
+    private fun savedKey(provider: Provider): String {
+        val stored = prefs.getString(keyPref(provider), null)
+        if (stored != null) return stored
+        return if (provider.isOpenRouter) prefs.getString(PREF_API_KEY, "") ?: "" else ""
+    }
+
+    private fun savedModel(provider: Provider): String {
+        val stored = prefs.getString(modelPref(provider), null)
+        if (!stored.isNullOrBlank()) return stored
+        if (provider.isOpenRouter) {
+            prefs.getString(PREF_MODEL, null)?.takeIf { it.isNotBlank() }?.let { return it }
+        }
+        return provider.defaultModel.ifBlank { OpenRouter.DEFAULT_MODEL }
+    }
+
+    private fun keyPref(provider: Provider): String = "api_key_${provider.id}"
+    private fun modelPref(provider: Provider): String = "model_${provider.id}"
+    private fun basePref(provider: Provider): String = "base_url_${provider.id}"
 
     // ---------- input & attachments ----------
 
@@ -422,8 +478,13 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     // ---------- model catalog ----------
 
     fun refreshModels() {
+        val provider = _provider.value
         val key = _apiKey.value
-        if (key.isBlank()) {
+        if (key.isBlank() && provider.requiresKey) {
+            _models.value = emptyList()
+            return
+        }
+        if (provider == Provider.Custom && _baseUrl.value.isBlank()) {
             _models.value = emptyList()
             return
         }
@@ -431,12 +492,14 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         catalogLoading = true
         viewModelScope.launch {
             try {
-                val fetched = OpenRouter.fetchModels(key)
+                val fetched = OpenRouter.fetchModels(key, provider, _baseUrl.value)
                 val sorted = sortModels(fetched)
                 _models.value = sorted
                 catalogStale = false
                 if (sorted.isNotEmpty() && sorted.none { it.id == _selectedModelId.value }) {
-                    val preferred = sorted.firstOrNull { it.id.startsWith("anthropic/") } ?: sorted.first()
+                    val preferred = sorted.firstOrNull { it.id.startsWith("anthropic/") }
+                        ?: sorted.firstOrNull { it.id.equals(provider.defaultModel, ignoreCase = true) }
+                        ?: sorted.first()
                     setSelectedModel(preferred.id)
                 }
             } catch (e: CancellationException) {
@@ -473,8 +536,13 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     fun send(text: String) {
         val trimmed = text.trim()
         if ((trimmed.isEmpty() && _pendingAttachments.value.isEmpty()) || _generating.value) return
-        if (_apiKey.value.isBlank()) {
-            _error.value = "Add your OpenRouter API key in Settings first."
+        val provider = _provider.value
+        if (_apiKey.value.isBlank() && provider.requiresKey) {
+            _error.value = "Add your ${provider.label} API key in Settings first."
+            return
+        }
+        if (provider.allowsCustomBaseUrl && _baseUrl.value.isBlank() && provider == Provider.Custom) {
+            _error.value = "Set the server URL in Settings first."
             return
         }
         if (catalogStale && _models.value.isEmpty()) {
@@ -529,8 +597,13 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         if (index <= 0) return
         val base = list.take(index)
         if (base.none { it.role == "user" }) return
-        if (_apiKey.value.isBlank()) {
-            _error.value = "Add your OpenRouter API key in Settings first."
+        val provider = _provider.value
+        if (_apiKey.value.isBlank() && provider.requiresKey) {
+            _error.value = "Add your ${provider.label} API key in Settings first."
+            return
+        }
+        if (provider.allowsCustomBaseUrl && _baseUrl.value.isBlank() && provider == Provider.Custom) {
+            _error.value = "Set the server URL in Settings first."
             return
         }
 
@@ -603,6 +676,8 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
                 modelId,
                 turns,
                 effort = _effort.value.name.lowercase(),
+                provider = _provider.value,
+                baseUrl = _baseUrl.value,
                 callback = object : OpenRouter.StreamCallback {
                     override fun onToken(token: String) {
                         if (generationId != assistantMsg.id) return
@@ -742,6 +817,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
 
     companion object {
         const val PREFS_NAME = "claudeskin_prefs"
+        const val PREF_PROVIDER = "provider_id"
         const val PREF_API_KEY = "openrouter_api_key"
         const val PREF_MODEL = "openrouter_model"
         const val PREF_EFFORT = "reasoning_effort"

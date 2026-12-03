@@ -2,11 +2,30 @@
 
 An Android app that reproduces **Claude's Material 3 Expressive Android skin** —
 bottom tab bar, composer, model wheel, sidebar, Projects, Code and Artifacts —
-with a real backend: **your own OpenRouter API key**.
+with a real backend: **your own key for OpenRouter, Anthropic, OpenAI, Gemini,
+Groq, Mistral, DeepSeek, xAI, Together, Ollama or any OpenAI-compatible server**.
 
 > The product layer is fake (no Anthropic account, no subscription). The interface
 > follows Anthropic's November 2026 Android redesign, and replies stream from
 > whichever OpenRouter model you pick.
+
+## What's new in 1.6
+
+- **Eleven providers, one skin.** OpenRouter plus Anthropic, OpenAI, Google
+  Gemini, Groq, Mistral, DeepSeek, xAI, Together, Ollama and any custom
+  OpenAI-compatible endpoint. Keys, base URLs and default models are remembered
+  per provider, so switching between a hosted API and a server on your desk
+  doesn't wipe anything.
+- **Native Anthropic protocol** — Claude keys speak the Messages API directly
+  (typed content blocks, base64 images, system prompts folded out of the message
+  list), not through a compatibility shim.
+- **Spend warning on OpenRouter.** Model rows now carry real list prices
+  ("$3 in · $15 out" per million tokens). Tapping a paid model opens a
+  confirmation that names the model, its price and the fact that every message
+  bills your OpenRouter account; free models skip the warning. A Free-only
+  filter hides paid models entirely, and Settings keeps a standing reminder.
+- **Release build.** `assembleRelease` now minifies and signs a ~1.6 MB APK for
+  side-loading alongside the debug build.
 
 ## What's new in 1.5
 
@@ -68,41 +87,70 @@ with a real backend: **your own OpenRouter API key**.
   recents, long-press to rename or delete, drafts preserved when switching chats.
 - **Code tab** — named sessions with a repo and branch, openable as a chat, plus
   loose code chats; honest that on-device sessions need Anthropic's cloud.
-- **Model picker** — searchable bottom sheet over the full OpenRouter catalog
-  (`GET /api/v1/models`, text-output models only). Anthropic models pinned first,
-  provider, context length and free badges, checkmark on the active model.
-- **Settings** — OpenRouter key stored only in app-private `SharedPreferences`,
-  default model, catalog reload, Claude-styled text field.
-- **Errors** — typed OpenRouter exceptions keep the HTTP status and upstream
-  error code/provider, rendered as assistant error cards with Retry / Change model.
+- **Model picker** — searchable bottom sheet over the active provider's catalog
+  (`GET /models`, text-output models only). Provider, context length, image
+  support, list price or Free badge, free-only filter, checkmark on the active
+  model, and a paid-model confirmation on OpenRouter.
+- **Settings** — provider chips, one key per provider stored only in app-private
+  `SharedPreferences`, server URL for local or custom endpoints, default model per
+  provider, catalog reload.
+- **Errors** — typed exceptions keep the HTTP status and upstream error
+  code/provider, rendered as assistant error cards with Retry / Change model.
 - **Persistence** — conversations saved as JSON in app-private storage; partial
   replies are kept when you stop or switch chats.
 - **Phone-first** — portrait-locked, controls resize for narrow screens.
 
+## Providers
+
+| Provider | Endpoint | Notes |
+| --- | --- | --- |
+| OpenRouter | `openrouter.ai/api/v1` | prices and free flags from its catalog |
+| Anthropic | `api.anthropic.com/v1` | native Messages API, `x-api-key` + `anthropic-version` |
+| OpenAI | `api.openai.com/v1` | |
+| Google Gemini | `generativelanguage.googleapis.com/v1beta/openai` | OpenAI-compatible surface |
+| Groq | `api.groq.com/openai/v1` | |
+| Mistral | `api.mistral.ai/v1` | |
+| DeepSeek | `api.deepseek.com/v1` | |
+| xAI | `api.x.ai/v1` | |
+| Together | `api.together.xyz/v1` | |
+| Ollama | your machine, `:11434/v1` | no key; set the LAN address in Settings |
+| Custom | any `/v1` | vLLM, LM Studio, LiteLLM, a proxy |
+
+Reasoning effort (long-press the model chip) is sent as `reasoning.effort` and is
+only attached on OpenRouter, because other providers reject unknown fields; the
+Anthropic path ignores it in favour of its own `max_tokens` budget.
+
 ## Install the APK
 
-The prebuilt debug APK is at:
+Two builds are produced:
 
-```
-app/build/outputs/apk/debug/app-debug.apk
-```
+| Build | Path | Size | Use |
+| --- | --- | --- | --- |
+| Release | `app/build/outputs/apk/release/app-release.apk` | ~1.6 MB | everyday side-loading |
+| Debug | `app/build/outputs/apk/debug/app-debug.apk` | ~17 MB | inspecting, logcat |
 
-A byte-identical copy sits at `ClaudeSkin-1.5.apk` in the repo root:
+Copies sit in the repo root:
 
 ```bash
-adb install -r ClaudeSkin-1.5.apk
+adb install -r ClaudeSkin-1.6.apk          # release, minified
+adb install -r ClaudeSkin-1.6-debug.apk    # debug
 ```
 
 Or copy the APK to the phone and open it (allow "install unknown apps" for your
-file manager). Debug-signed, so no Play Store or special certificate is needed.
+file manager). Both are signed with the standard Android debug key, so they
+update each other in place; that key is fine for side-loading but is not a
+Play Store identity.
 
 ## First run
 
 1. Launch **Claude**.
 2. Open the sidebar (top-left button) → **Settings**.
-3. Paste an OpenRouter key from <https://openrouter.ai/settings/keys> and tap
-   **Load models**.
-4. Pick a default model (Claude models are pinned to the top).
+3. Pick a provider chip. OpenRouter, Anthropic, OpenAI, Gemini, Groq, Mistral,
+   DeepSeek, xAI and Together each want their own key; Ollama and Custom endpoint
+   want a server URL instead. Keys are stored on the device only.
+4. Tap **Reload models**, then pick a default model. On OpenRouter, models marked
+   Free cost nothing; anything else shows its per-million price and warns before
+   you switch.
 5. Go back and chat. Responses stream token-by-token.
 
 ## Build from source
@@ -118,16 +166,18 @@ export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 ./gradlew assembleDebug
 ```
 
-Verify with `./gradlew testDebugUnitTest lintDebug` (40 tests: Markdown parsing,
-request building, list/scroll logic, and Robolectric screenshot renders of every
-screen).
+Verify with `./gradlew testDebugUnitTest lintDebug` (58 tests: Markdown parsing,
+request building for both wire protocols, catalog parsing and pricing, list and
+scroll logic, and Robolectric renders of every screen plus the paid-model
+confirmation). Build the release APK with `./gradlew assembleRelease`.
 
 ## Project layout
 
 ```
 app/src/main/java/com/claudeskin/app/
   MainActivity.kt              edge-to-edge host
-  data/OpenRouter.kt           OkHttp SSE client, typed errors, model catalog
+  data/Providers.kt            provider catalogue, model pricing and free flags
+  data/OpenRouter.kt           OkHttp SSE client for both protocols, model catalogs
   data/Markdown.kt             parser + artifact extraction
   data/MediaStore.kt           image import, downscale, data URLs, text files
   data/ChatModels.kt           ChatMessage / Conversation / Project / Attachment

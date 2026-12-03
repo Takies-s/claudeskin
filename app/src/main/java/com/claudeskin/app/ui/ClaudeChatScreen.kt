@@ -822,7 +822,7 @@ fun ClaudeEmptyState(
                 modifier = Modifier.clip(CircleShape).clickable(onClick = onOpenSettings),
             ) {
                 Text(
-                    text = if (needsApiKey) "Connect OpenRouter" else "Choose a model",
+                    text = if (needsApiKey) "Add an API key" else "Choose a model",
                     style = MaterialTheme.typography.labelLarge,
                     color = ClaudeDark,
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),

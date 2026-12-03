@@ -68,6 +68,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.claudeskin.app.data.MediaStore
 import com.claudeskin.app.data.OpenRouterModel
+import com.claudeskin.app.data.Provider
 import com.claudeskin.app.data.artifactsOf
 import com.claudeskin.app.theme.ClaudeCream
 import com.claudeskin.app.theme.ClaudeDark
@@ -95,6 +96,8 @@ fun ClaudeApp() {
     val models by viewModel.models.collectAsState()
     val selectedModelId by viewModel.selectedModelId.collectAsState()
     val apiKey by viewModel.apiKey.collectAsState()
+    val provider by viewModel.provider.collectAsState()
+    val baseUrl by viewModel.baseUrl.collectAsState()
     val error by viewModel.error.collectAsState()
     val effort by viewModel.effort.collectAsState()
     val sessions by viewModel.sessions.collectAsState()
@@ -227,8 +230,12 @@ fun ClaudeApp() {
                 when (current@ screen) {
                     is Pushed.Settings -> {
                         ClaudeSettingsScreen(
+                            provider = provider,
                             apiKey = apiKey,
+                            baseUrl = baseUrl,
+                            onProviderChange = { viewModel.setProvider(it) },
                             onApiKeyChange = { key -> viewModel.setApiKey(key) },
+                            onBaseUrlChange = { url -> viewModel.setBaseUrl(url) },
                             models = models,
                             selectedModelId = selectedModelId,
                             onRefreshModels = { viewModel.refreshModels() },
@@ -279,7 +286,7 @@ fun ClaudeApp() {
                             onRetry = { id -> viewModel.retry(id) },
                             selectedModel = selectedModel,
                             onModelClick = { modelSheetOpen = true },
-                            needsApiKey = apiKey.isBlank(),
+                            needsApiKey = apiKey.isBlank() && provider.requiresKey,
                             onOpenSettings = { pushed = Pushed.Settings },
                             onNotice = { notice(it) },
                             onOpenPlus = { plusOpen = true },
@@ -368,6 +375,8 @@ fun ClaudeApp() {
         visible = modelSheetOpen,
         models = models,
         selectedModelId = selectedModelId,
+        providerLabel = provider.label,
+        warnOnPaid = provider.billsAccount,
         onSelect = { modelId ->
             viewModel.setSelectedModel(modelId)
             modelSheetOpen = false

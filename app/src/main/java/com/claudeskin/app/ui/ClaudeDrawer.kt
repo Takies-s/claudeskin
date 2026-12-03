@@ -316,7 +316,7 @@ fun ClaudeDrawer(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "OpenRouter settings",
+                            text = "Provider settings",
                             style = MaterialTheme.typography.labelSmall,
                             color = ClaudeMuted,
                         )

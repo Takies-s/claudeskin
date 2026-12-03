@@ -21,12 +21,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,7 +39,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,20 +61,28 @@ fun ClaudeModelSheet(
     onSelect: (String) -> Unit,
     onRefreshModels: () -> Unit,
     onDismiss: () -> Unit,
+    providerLabel: String = "OpenRouter",
+    warnOnPaid: Boolean = true,
 ) {
     if (!visible) return
 
     var query by remember { mutableStateOf("") }
-    val filtered = remember(models, query) {
-        if (query.isBlank()) {
-            models
-        } else {
-            models.filter { model ->
+    var freeOnly by remember { mutableStateOf(false) }
+    var pendingPaid by remember { mutableStateOf<OpenRouterModel?>(null) }
+
+    val filtered = remember(models, query, freeOnly) {
+        models.filter { model ->
+            val matchesQuery = query.isBlank() ||
                 model.name.contains(query, ignoreCase = true) ||
-                    model.id.contains(query, ignoreCase = true) ||
-                    model.provider.contains(query, ignoreCase = true)
-            }
+                model.id.contains(query, ignoreCase = true) ||
+                model.provider.contains(query, ignoreCase = true)
+            matchesQuery && (!freeOnly || model.isFree)
         }
+    }
+    val freeCount = remember(models) { models.count { it.isFree } }
+
+    fun choose(model: OpenRouterModel) {
+        if (warnOnPaid && model.isPaid) pendingPaid = model else onSelect(model.id)
     }
 
     ModalBottomSheet(
@@ -108,7 +117,7 @@ fun ClaudeModelSheet(
                         color = ClaudeDark,
                     )
                     Text(
-                        text = "${filtered.size} of ${models.size} models",
+                        text = "$providerLabel · ${filtered.size} of ${models.size}",
                         style = MaterialTheme.typography.labelSmall,
                         color = ClaudeMuted,
                         textAlign = TextAlign.Center,
@@ -170,6 +179,32 @@ fun ClaudeModelSheet(
                 }
             }
 
+            if (warnOnPaid) {
+                Spacer(modifier = Modifier.size(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (freeOnly) {
+                            "Showing $freeCount free model${if (freeCount == 1) "" else "s"}"
+                        } else {
+                            "Paid models bill your $providerLabel credits"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ClaudeMuted,
+                        modifier = Modifier.weight(1f),
+                    )
+                    FreeToggle(
+                        checked = freeOnly,
+                        enabled = freeCount > 0,
+                        onToggle = { freeOnly = !freeOnly },
+                    )
+                }
+            }
+
             Spacer(modifier = Modifier.size(8.dp))
 
             if (models.isEmpty()) {
@@ -182,7 +217,7 @@ fun ClaudeModelSheet(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "No models loaded yet. Check your OpenRouter key and connection.",
+                            text = "No models loaded yet. Check your $providerLabel key and connection.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = ClaudeMuted,
                             textAlign = TextAlign.Center,
@@ -214,7 +249,8 @@ fun ClaudeModelSheet(
                         ModelSheetRow(
                             model = model,
                             selected = model.id == selectedModelId,
-                            onClick = { onSelect(model.id) },
+                            showPrice = warnOnPaid,
+                            onClick = { choose(model) },
                         )
                         Box(
                             modifier = Modifier
@@ -227,7 +263,11 @@ fun ClaudeModelSheet(
                     if (filtered.isEmpty()) {
                         item {
                             Text(
-                                text = "No models match \"$query\".",
+                                text = if (freeOnly) {
+                                    "No free models match \"$query\"."
+                                } else {
+                                    "No models match \"$query\"."
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = ClaudeMuted,
                                 textAlign = TextAlign.Center,
@@ -241,6 +281,81 @@ fun ClaudeModelSheet(
             }
         }
     }
+
+    val pending = pendingPaid
+    if (pending != null) {
+        AlertDialog(
+            onDismissRequest = { pendingPaid = null },
+            containerColor = ClaudeCream,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = "This model costs money",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = ClaudeDark,
+                )
+            },
+            text = {
+                Column {
+                    Text(
+                        text = pending.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = ClaudeDark,
+                    )
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Text(
+                        text = buildString {
+                            append(
+                                pending.priceLabel
+                                    ?: "It is not marked free, so requests are billed.",
+                            )
+                            append(". Your OpenRouter account is charged for every message, and long chats add up quickly.")
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ClaudeMuted,
+                    )
+                    Spacer(modifier = Modifier.size(10.dp))
+                    Text(
+                        text = "Models marked Free cost nothing, but they are rate-limited and weaker.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ClaudeMuted,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingPaid = null
+                    onSelect(pending.id)
+                }) {
+                    Text(text = "Use anyway", color = ClaudeOrange)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingPaid = null }) {
+                    Text(text = "Cancel", color = ClaudeMuted)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun FreeToggle(checked: Boolean, enabled: Boolean, onToggle: () -> Unit) {
+    Surface(
+        shape = CircleShape,
+        color = if (checked) ClaudeOrange else Color.White,
+        border = if (checked) null else BorderStroke(1.dp, ClaudeOutline),
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onToggle),
+    ) {
+        Text(
+            text = "Free only",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (checked) Color.White else if (enabled) ClaudeDark else ClaudeMuted,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+        )
+    }
 }
 
 @Composable
@@ -248,6 +363,7 @@ fun ModelSheetRow(
     model: OpenRouterModel,
     selected: Boolean,
     onClick: () -> Unit,
+    showPrice: Boolean = false,
 ) {
     Row(
         modifier = Modifier
@@ -277,13 +393,16 @@ fun ModelSheetRow(
                         append(" ctx")
                     }
                     if (model.supportsImages) append(" · images")
-                    if (model.isFree) append(" · Free")
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = ClaudeMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (showPrice) {
+            PriceTag(label = model.priceLabel, free = model.isFree)
+            Spacer(modifier = Modifier.size(8.dp))
         }
         if (selected) {
             Icon(
@@ -293,5 +412,19 @@ fun ModelSheetRow(
                 modifier = Modifier.size(20.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun PriceTag(label: String?, free: Boolean) {
+    val background = if (free) ClaudeSurfaceVariant else Color(0xFFF7E3DA)
+    Surface(shape = RoundedCornerShape(8.dp), color = background) {
+        Text(
+            text = label ?: "Paid",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (free) ClaudeMuted else ClaudeDark,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+        )
     }
 }

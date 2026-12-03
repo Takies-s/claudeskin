@@ -1,13 +1,7 @@
 package com.claudeskin.app.data
 
-data class OpenRouterModel(
-    val id: String,
-    val name: String,
-    val provider: String,
-    val contextLength: Int? = null,
-    val isFree: Boolean = false,
-    val supportsImages: Boolean = false,
-)
+/** Older name for [ProviderModel], kept so saved code and UI read naturally. */
+typealias OpenRouterModel = ProviderModel
 
 /** An image copied into app-private storage; [path] is relative to filesDir. */
 data class Attachment(

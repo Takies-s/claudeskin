@@ -9,7 +9,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.claudeskin.app.data.ChatMessage
 import com.claudeskin.app.data.CodeSession
 import com.claudeskin.app.data.Conversation
@@ -27,8 +29,13 @@ import com.claudeskin.app.ui.RecentRow
 import com.claudeskin.app.ui.Tab
 import com.claudeskin.app.ui.ClaudeChatScreen
 import com.claudeskin.app.ui.ClaudeDrawer
+import com.claudeskin.app.ui.ClaudeModelSheet
 import com.claudeskin.app.ui.ClaudeProjectsScreen
+import com.claudeskin.app.data.Provider
+import com.claudeskin.app.data.ProviderModel
 import com.claudeskin.app.ui.ClaudeSettingsScreen
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -242,8 +249,12 @@ class ScreenShotsTest {
         rule.setContent {
             ClaudeTheme {
                 ClaudeSettingsScreen(
+                    provider = Provider.OpenRouter,
                     apiKey = "sk-or-v1-abcdef0123456789",
+                    baseUrl = "",
+                    onProviderChange = {},
                     onApiKeyChange = {},
+                    onBaseUrlChange = {},
                     models = listOf(model),
                     selectedModelId = model.id,
                     onRefreshModels = {},
@@ -253,6 +264,105 @@ class ScreenShotsTest {
             }
         }
         shot("settings")
+    }
+
+    @Test
+    fun settingsWithProviders() {
+        rule.setContent {
+            ClaudeTheme {
+                ClaudeSettingsScreen(
+                    provider = Provider.Ollama,
+                    apiKey = "",
+                    baseUrl = "http://192.168.1.10:11434/v1",
+                    onProviderChange = {},
+                    onApiKeyChange = {},
+                    onBaseUrlChange = {},
+                    models = listOf(model),
+                    selectedModelId = model.id,
+                    onRefreshModels = {},
+                    onOpenModelPicker = {},
+                    onBack = {},
+                )
+            }
+        }
+        shot("settings-providers")
+    }
+
+    @Test
+    fun paidModelWarnsBeforeSwitching() {
+        val paid = ProviderModel(
+            id = "anthropic/claude-sonnet-5.5",
+            name = "Claude Sonnet 5.5",
+            provider = "Anthropic",
+            isFree = false,
+            promptPerMillion = 3.0,
+            completionPerMillion = 15.0,
+        )
+        val free = ProviderModel(
+            id = "meta/llama-free",
+            name = "Llama Free",
+            provider = "Meta",
+            isFree = true,
+        )
+        var picked: String? = null
+        rule.setContent {
+            ClaudeTheme {
+                ClaudeModelSheet(
+                    visible = true,
+                    models = listOf(paid, free),
+                    selectedModelId = "",
+                    onSelect = { picked = it },
+                    onRefreshModels = {},
+                    onDismiss = {},
+                    providerLabel = "OpenRouter",
+                    warnOnPaid = true,
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Claude Sonnet 5.5").performClick()
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithText("This model costs money").fetchSemanticsNodes().isNotEmpty())
+        assertEquals(null, picked)
+        rule.onNodeWithText("Use anyway").performClick()
+        rule.waitForIdle()
+        assertEquals("anthropic/claude-sonnet-5.5", picked)
+
+        picked = null
+        rule.onNodeWithText("Llama Free").performClick()
+        rule.waitForIdle()
+        assertEquals("meta/llama-free", picked)
+    }
+
+    @Test
+    fun freeOnlyFilterHidesPaidModels() {
+        val paid = ProviderModel(
+            id = "anthropic/claude-sonnet-5.5",
+            name = "Claude Sonnet 5.5",
+            provider = "Anthropic",
+            isFree = false,
+            promptPerMillion = 3.0,
+        )
+        val free = ProviderModel(id = "meta/llama-free", name = "Llama Free", provider = "Meta", isFree = true)
+        rule.setContent {
+            ClaudeTheme {
+                ClaudeModelSheet(
+                    visible = true,
+                    models = listOf(paid, free),
+                    selectedModelId = "",
+                    onSelect = {},
+                    onRefreshModels = {},
+                    onDismiss = {},
+                    providerLabel = "OpenRouter",
+                    warnOnPaid = true,
+                )
+            }
+        }
+        rule.waitForIdle()
+        rule.onNodeWithText("Free only").performClick()
+        rule.waitForIdle()
+        assertTrue(rule.onAllNodesWithText("Claude Sonnet 5.5").fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithText("Llama Free").fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test

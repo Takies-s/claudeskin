@@ -16,7 +16,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /**
- * A failure from OpenRouter. Keeps the transport status, the upstream/provider
+ * A failure from a model API. Keeps the transport status, the upstream/provider
  * error code and the provider name so the UI can show something more useful
  * than a silent failure.
  */
@@ -57,9 +57,17 @@ data class ChatTurn(
     val imageDataUrls: List<String> = emptyList(),
 )
 
+/**
+ * Transport for every provider ClaudeSkin supports: the OpenAI chat-completions
+ * shape for everything except Anthropic, which uses its own Messages API. Both
+ * stream over SSE and both funnel failures through [OpenRouterException].
+ */
 object OpenRouter {
+    /** Kept as a stable default so saved settings keep working. */
     const val BASE_URL = "https://openrouter.ai/api/v1"
-    const val DEFAULT_MODEL = "anthropic/claude-sonnet-5.5"
+    const val DEFAULT_MODEL = OPENROUTER_DEFAULT_MODEL
+    private const val ANTHROPIC_VERSION = "2023-06-01"
+    private const val ANTHROPIC_MAX_TOKENS = 8192
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -89,8 +97,8 @@ object OpenRouter {
         ).firstOrNull { !it.isNullOrBlank() }
     }
 
-    /** Parses an OpenRouter error envelope, keeping both HTTP and upstream codes. */
-    private fun errorFromBody(bodyText: String, httpCode: Int?): OpenRouterException {
+    /** Parses an error envelope, keeping both HTTP and upstream codes. */
+    internal fun errorFromBody(bodyText: String, httpCode: Int?): OpenRouterException {
         var message = "Request failed"
         var code: String? = null
         var provider: String? = null
@@ -154,23 +162,176 @@ object OpenRouter {
             })
         }
 
+    /**
+     * Anthropic's Messages API wants typed content blocks and base64 image
+     * sources, and has no system-role messages, so those fold into `system`.
+     */
+    internal fun buildAnthropicBody(
+        model: String,
+        turns: List<ChatTurn>,
+        stream: Boolean,
+    ): JSONObject =
+        JSONObject().apply {
+            put("model", model)
+            put("max_tokens", ANTHROPIC_MAX_TOKENS)
+            put("stream", stream)
+            val system = turns.filter { it.role == "system" }
+                .mapNotNull { it.content.takeIf(String::isNotBlank) }
+                .joinToString("\n\n")
+            if (system.isNotBlank()) put("system", system)
+            put("messages", JSONArray().apply {
+                turns.filter { it.role != "system" }.forEach { turn ->
+                    put(JSONObject().apply {
+                        put("role", if (turn.role == "assistant") "assistant" else "user")
+                        put("content", JSONArray().apply {
+                            turn.imageDataUrls.forEach { url ->
+                                imageBlock(url)?.let { put(it) }
+                            }
+                            if (turn.content.isNotBlank()) {
+                                put(JSONObject().apply {
+                                    put("type", "text")
+                                    put("text", turn.content)
+                                })
+                            }
+                        })
+                    })
+                }
+            })
+        }
+
+    private fun imageBlock(dataUrl: String): JSONObject? {
+        val marker = ";base64,"
+        val index = dataUrl.indexOf(marker)
+        if (index <= 0) return null
+        val mediaType = dataUrl.substringAfter("data:").substringBefore(";").ifBlank { "image/jpeg" }
+        val data = dataUrl.substring(index + marker.length)
+        if (data.isBlank()) return null
+        return JSONObject().apply {
+            put("type", "image")
+            put(
+                "source",
+                JSONObject().apply {
+                    put("type", "base64")
+                    put("media_type", mediaType)
+                    put("data", data)
+                },
+            )
+        }
+    }
+
     fun streamChat(
         apiKey: String,
         model: String,
         turns: List<ChatTurn>,
         callback: StreamCallback,
         effort: String? = null,
+        provider: Provider = Provider.OpenRouter,
+        baseUrl: String = "",
     ): Call {
-        val bodyString = buildBody(model, turns, stream = true, effort = effort).toString()
+        val url = baseUrl.ifBlank { provider.defaultBaseUrl }.trimEnd('/')
+        return if (provider.style == ApiStyle.Anthropic) {
+            streamAnthropic(apiKey, url, model, turns, callback)
+        } else {
+            streamOpenAi(apiKey, url, model, turns, callback, effort, provider)
+        }
+    }
+
+    private fun streamOpenAi(
+        apiKey: String,
+        baseUrl: String,
+        model: String,
+        turns: List<ChatTurn>,
+        callback: StreamCallback,
+        effort: String?,
+        provider: Provider,
+    ): Call {
+        val effectiveEffort = effort?.takeIf { provider.supportsEffort }
+        val bodyString = buildBody(model, turns, stream = true, effort = effectiveEffort).toString()
 
         val request = Request.Builder()
-            .url(BASE_URL + "/chat/completions")
+            .url(baseUrl + "/chat/completions")
             .post(RequestBody.create("application/json; charset=utf-8".toMediaType(), bodyString))
-            .header("Authorization", "Bearer $apiKey")
-            .header("HTTP-Referer", "https://github.com/claudeskin/claudeskin")
-            .header("X-Title", "ClaudeSkin")
+            .apply {
+                if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey")
+                if (provider.isOpenRouter) {
+                    header("HTTP-Referer", "https://github.com/claudeskin/claudeskin")
+                    header("X-Title", "ClaudeSkin")
+                }
+            }
             .build()
 
+        return enqueueStream(request, provider, callback) { json, emit, fail ->
+            val choices = json.optJSONArray("choices") ?: return@enqueueStream true
+            if (choices.length() == 0) return@enqueueStream true
+            val choice = choices.getJSONObject(0)
+            if (choice.optString("finish_reason") == "error") {
+                fail(
+                    OpenRouterException(
+                        httpCode = null,
+                        upstreamCode = "provider_error",
+                        message = "The provider stopped the response with an error.",
+                    ),
+                )
+                return@enqueueStream false
+            }
+            val delta = choice.optJSONObject("delta") ?: return@enqueueStream true
+            val content = delta.optString("content")
+            if (content.isNotEmpty()) emit(content)
+            true
+        }
+    }
+
+    private fun streamAnthropic(
+        apiKey: String,
+        baseUrl: String,
+        model: String,
+        turns: List<ChatTurn>,
+        callback: StreamCallback,
+    ): Call {
+        val bodyString = buildAnthropicBody(model, turns, stream = true).toString()
+        val request = Request.Builder()
+            .url("$baseUrl/messages")
+            .post(RequestBody.create("application/json; charset=utf-8".toMediaType(), bodyString))
+            .apply {
+                if (apiKey.isNotBlank()) {
+                    header("x-api-key", apiKey)
+                    header("Authorization", "Bearer $apiKey")
+                }
+                header("anthropic-version", ANTHROPIC_VERSION)
+            }
+            .build()
+
+        return enqueueStream(request, Provider.Anthropic, callback) { json, emit, fail ->
+            when (json.optString("type")) {
+                "content_block_delta" -> {
+                    val delta = json.optJSONObject("delta")
+                    val text = delta?.optString("text").orEmpty()
+                    if (text.isNotEmpty()) emit(text)
+                }
+                "content_block_start" -> {
+                    val block = json.optJSONObject("content_block")
+                    val text = block?.optString("text").orEmpty()
+                    if (text.isNotEmpty()) emit(text)
+                }
+                "error" -> {
+                    fail(errorFromBody(json.toString(), null))
+                    return@enqueueStream false
+                }
+            }
+            true
+        }
+    }
+
+    /**
+     * Shared SSE reader. [handler] returns false to stop reading, and gets an
+     * emit callback plus a fail callback for upstream errors inside the stream.
+     */
+    private fun enqueueStream(
+        request: Request,
+        provider: Provider,
+        callback: StreamCallback,
+        handler: (JSONObject, (String) -> Unit, (Exception) -> Unit) -> Boolean,
+    ): Call {
         val call = client.newCall(request)
         call.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
@@ -180,7 +341,7 @@ object OpenRouter {
                         httpCode = null,
                         upstreamCode = null,
                         providerName = null,
-                        message = e.message ?: "Could not connect to OpenRouter.",
+                        message = e.message ?: "Could not reach ${provider.label}.",
                     ),
                 )
             }
@@ -202,10 +363,16 @@ object OpenRouter {
                             OpenRouterException(
                                 httpCode = 200,
                                 upstreamCode = "empty_response",
-                                message = "OpenRouter returned an empty response.",
+                                message = "${provider.label} returned an empty response.",
                             ),
                         )
                         return@use
+                    }
+                    var failed = false
+                    val emit: (String) -> Unit = { callback.onToken(it) }
+                    val fail: (Exception) -> Unit = {
+                        failed = true
+                        callback.onError(it)
                     }
                     try {
                         while (!source.exhausted()) {
@@ -219,29 +386,14 @@ object OpenRouter {
                             } catch (_: Exception) {
                                 continue // malformed keep-alive / partial chunk
                             }
-                            if (json.has("error")) {
-                                callback.onError(errorFromBody(json.toString(), null))
-                                return@use
+                            if (json.has("error") && json.optJSONObject("error") != null) {
+                                fail(errorFromBody(json.toString(), null))
+                                break
                             }
-                            val choices = json.optJSONArray("choices") ?: continue
-                            if (choices.length() == 0) continue
-                            val choice = choices.getJSONObject(0)
-                            if (choice.optString("finish_reason") == "error") {
-                                callback.onError(
-                                    OpenRouterException(
-                                        httpCode = null,
-                                        upstreamCode = "provider_error",
-                                        message = "The provider stopped the response with an error.",
-                                    ),
-                                )
-                                return@use
-                            }
-                            val delta = choice.optJSONObject("delta") ?: continue
-                            val content = delta.optString("content")
-                            if (content.isNotEmpty()) callback.onToken(content)
+                            if (!handler(json, emit, fail)) break
                         }
                     } catch (e: Exception) {
-                        callback.onError(
+                        fail(
                             if (e is OpenRouterException) e
                             else OpenRouterException(
                                 httpCode = null,
@@ -249,21 +401,36 @@ object OpenRouter {
                                 message = e.message ?: "The response stream was interrupted.",
                             ),
                         )
-                        return@use
                     }
-                    callback.onComplete()
+                    if (!failed) callback.onComplete()
                 }
             }
         })
         return call
     }
 
-    suspend fun fetchModels(apiKey: String): List<OpenRouterModel> {
+    suspend fun fetchModels(
+        apiKey: String,
+        provider: Provider = Provider.OpenRouter,
+        baseUrl: String = "",
+    ): List<ProviderModel> {
+        val url = baseUrl.ifBlank { provider.defaultBaseUrl }.trimEnd('/') + "/models"
         val request = Request.Builder()
-            .url(BASE_URL + "/models")
-            .header("Authorization", "Bearer $apiKey")
+            .url(url)
+            .apply {
+                when {
+                    provider.style == ApiStyle.Anthropic -> {
+                        if (apiKey.isNotBlank()) {
+                            header("x-api-key", apiKey)
+                            header("Authorization", "Bearer $apiKey")
+                        }
+                        header("anthropic-version", ANTHROPIC_VERSION)
+                    }
+                    apiKey.isNotBlank() -> header("Authorization", "Bearer $apiKey")
+                }
+            }
             .build()
-        val models = suspendCancellableCoroutine<List<OpenRouterModel>> { cont ->
+        val models = suspendCancellableCoroutine<List<ProviderModel>> { cont ->
             val call = client.newCall(request)
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
@@ -271,7 +438,7 @@ object OpenRouter {
                         OpenRouterException(
                             httpCode = null,
                             upstreamCode = null,
-                            message = e.message ?: "Could not reach OpenRouter.",
+                            message = e.message ?: "Could not reach ${provider.label}.",
                         ),
                     )
                 }
@@ -288,47 +455,7 @@ object OpenRouter {
                             return@use
                         }
                         try {
-                            val json = JSONObject(bodyText)
-                            val data = json.optJSONArray("data") ?: JSONArray()
-                            val result = mutableListOf<OpenRouterModel>()
-                            for (i in 0 until data.length()) {
-                                val m = data.getJSONObject(i)
-                                val id = m.optString("id")
-                                if (id.isBlank() || id.endsWith(":batch")) continue
-                                val architecture = m.optJSONObject("architecture")
-                                val inputModalities = architecture?.optJSONArray("input_modalities")
-                                val acceptsImages = inputModalities != null &&
-                                    (0 until inputModalities.length()).any {
-                                        inputModalities.optString(it).equals("image", ignoreCase = true)
-                                    }
-                                val outputModalities = architecture?.optJSONArray("output_modalities")
-                                val producesText = outputModalities == null ||
-                                    (0 until outputModalities.length()).any {
-                                        outputModalities.optString(it).equals("text", ignoreCase = true)
-                                    }
-                                if (!producesText) continue
-                                val name = m.optString("name").ifBlank { id }
-                                val provider = m.optString("provider").ifBlank {
-                                    name.substringBefore(": ")
-                                        .takeIf { it != name }
-                                        ?.trim()
-                                        ?: id.substringBefore("/").ifBlank { "openrouter" }
-                                }
-                                val promptPrice = m.optJSONObject("pricing")
-                                    ?.optString("prompt")
-                                    ?.toDoubleOrNull()
-                                result.add(
-                                    OpenRouterModel(
-                                        id = id,
-                                        name = name,
-                                        provider = provider,
-                                        contextLength = if (m.has("context_length")) m.optInt("context_length") else null,
-                                        isFree = promptPrice == 0.0,
-                                        supportsImages = acceptsImages,
-                                    ),
-                                )
-                            }
-                            cont.resume(result)
+                            cont.resume(parseModels(bodyText, provider))
                         } catch (e: Exception) {
                             cont.resumeWithException(e)
                         }
@@ -338,5 +465,75 @@ object OpenRouter {
             cont.invokeOnCancellation { call.cancel() }
         }
         return models
+    }
+
+    internal fun parseModels(bodyText: String, provider: Provider): List<ProviderModel> {
+        val json = JSONObject(bodyText)
+        val data = json.optJSONArray("data") ?: json.optJSONArray("models") ?: JSONArray()
+        val result = mutableListOf<ProviderModel>()
+        for (i in 0 until data.length()) {
+            val m = data.optJSONObject(i) ?: continue
+            val id = m.optString("id").ifBlank { m.optString("name") }
+            if (id.isBlank() || id.endsWith(":batch")) continue
+            if (provider.style == ApiStyle.Anthropic) {
+                val name = m.optString("display_name").ifBlank { id }
+                result.add(
+                    ProviderModel(
+                        id = id,
+                        name = name,
+                        provider = provider.label,
+                        contextLength = null,
+                        isFree = false,
+                        supportsImages = true,
+                    ),
+                )
+                continue
+            }
+            val architecture = m.optJSONObject("architecture")
+            val inputModalities = architecture?.optJSONArray("input_modalities")
+            val acceptsImages = inputModalities != null &&
+                (0 until inputModalities.length()).any {
+                    inputModalities.optString(it).equals("image", ignoreCase = true)
+                }
+            val outputModalities = architecture?.optJSONArray("output_modalities")
+            val producesText = outputModalities == null ||
+                (0 until outputModalities.length()).any {
+                    outputModalities.optString(it).equals("text", ignoreCase = true)
+                }
+            if (!producesText) continue
+            val name = m.optString("name").ifBlank { id }
+            val owner = m.optString("owned_by").takeIf { it.isNotBlank() && it != "system" }
+            val providerName = if (provider.isOpenRouter) {
+                owner ?: name.substringBefore(": ")
+                    .takeIf { it != name }
+                    ?.trim()
+                    ?: id.substringBefore("/").ifBlank { "openrouter" }
+            } else {
+                provider.label
+            }
+            val pricing = m.optJSONObject("pricing")
+            val promptPrice = pricing?.optString("prompt")?.toDoubleOrNull()
+            val completionPrice = pricing?.optString("completion")?.toDoubleOrNull()
+            val perMillion = { value: Double? -> value?.times(1_000_000.0) }
+            val contextLength = when {
+                m.has("context_length") -> m.optInt("context_length")
+                m.has("context_window") -> m.optInt("context_window")
+                m.has("max_context_length") -> m.optInt("max_context_length")
+                else -> null
+            }?.takeIf { it > 0 }
+            result.add(
+                ProviderModel(
+                    id = id,
+                    name = name,
+                    provider = providerName,
+                    contextLength = contextLength,
+                    isFree = promptPrice == 0.0 && (completionPrice == null || completionPrice == 0.0),
+                    supportsImages = acceptsImages,
+                    promptPerMillion = perMillion(promptPrice),
+                    completionPerMillion = perMillion(completionPrice),
+                ),
+            )
+        }
+        return result
     }
 }

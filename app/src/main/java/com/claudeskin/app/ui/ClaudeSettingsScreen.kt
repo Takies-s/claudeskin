@@ -3,8 +3,10 @@ package com.claudeskin.app.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,6 +51,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.claudeskin.app.data.OpenRouterModel
+import com.claudeskin.app.data.Provider
 import com.claudeskin.app.theme.ClaudeCream
 import com.claudeskin.app.theme.ClaudeDark
 import com.claudeskin.app.theme.ClaudeMuted
@@ -56,8 +61,12 @@ import com.claudeskin.app.theme.ClaudeSurfaceVariant
 
 @Composable
 fun ClaudeSettingsScreen(
+    provider: Provider,
     apiKey: String,
+    baseUrl: String,
+    onProviderChange: (Provider) -> Unit,
     onApiKeyChange: (String) -> Unit,
+    onBaseUrlChange: (String) -> Unit,
     models: List<OpenRouterModel>,
     selectedModelId: String,
     onRefreshModels: () -> Unit,
@@ -66,11 +75,15 @@ fun ClaudeSettingsScreen(
 ) {
     val selectedModel = models.firstOrNull { it.id == selectedModelId }
     var draft by remember { mutableStateOf(apiKey) }
+    var urlDraft by remember { mutableStateOf(baseUrl) }
     var revealed by remember { mutableStateOf(false) }
     var savedAt by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(apiKey) {
         if (apiKey != draft) draft = apiKey
+    }
+    LaunchedEffect(baseUrl) {
+        if (baseUrl != urlDraft) urlDraft = baseUrl
     }
 
     fun save() {
@@ -78,6 +91,7 @@ fun ClaudeSettingsScreen(
             onApiKeyChange(draft.trim())
             savedAt = System.currentTimeMillis()
         }
+        if (urlDraft.trim() != baseUrl) onBaseUrlChange(urlDraft.trim())
     }
 
     Column(
@@ -86,7 +100,7 @@ fun ClaudeSettingsScreen(
             .background(ClaudeCream)
             .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -124,13 +138,29 @@ fun ClaudeSettingsScreen(
         Spacer(modifier = Modifier.size(20.dp))
 
         Text(
-            text = "OpenRouter",
+            text = "Provider",
             style = MaterialTheme.typography.titleMedium,
             color = ClaudeDark,
-            modifier = Modifier.padding(bottom = 6.dp),
+            modifier = Modifier.padding(bottom = 8.dp),
         )
+
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(end = 16.dp),
+        ) {
+            items(Provider.entries, key = { it.id }) { entry ->
+                ProviderChip(
+                    label = entry.label,
+                    selected = entry == provider,
+                    onClick = { onProviderChange(entry) },
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.size(12.dp))
+
         Text(
-            text = "This skin talks to OpenRouter with your own API key. The key is stored only on this device.",
+            text = provider.blurb,
             style = MaterialTheme.typography.bodyMedium,
             color = ClaudeMuted,
             modifier = Modifier.padding(bottom = 14.dp),
@@ -184,7 +214,11 @@ fun ClaudeSettingsScreen(
             textStyle = MaterialTheme.typography.bodyLarge,
             placeholder = {
                 Text(
-                    text = "sk-or-...",
+                    text = if (provider.requiresKey) {
+                        provider.keyPrefix.ifBlank { "Paste your key" }
+                    } else {
+                        "Not needed for this provider"
+                    },
                     style = MaterialTheme.typography.bodyLarge,
                     color = ClaudeMuted,
                 )
@@ -194,7 +228,8 @@ fun ClaudeSettingsScreen(
         Spacer(modifier = Modifier.size(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "Create a key at openrouter.ai/keys",
+                text = provider.keyUrl.ifBlank { "No key required" }
+                    .let { if (provider.keyUrl.isBlank()) it else "Create a key at ${provider.keyUrl}" },
                 style = MaterialTheme.typography.labelSmall,
                 color = ClaudeMuted,
                 modifier = Modifier.weight(1f),
@@ -218,23 +253,68 @@ fun ClaudeSettingsScreen(
             }
         }
 
-        Spacer(modifier = Modifier.size(12.dp))
+        if (provider.allowsCustomBaseUrl) {
+            Spacer(modifier = Modifier.size(16.dp))
+            TextField(
+                value = urlDraft,
+                onValueChange = { urlDraft = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.White,
+                    unfocusedContainerColor = Color.White,
+                    focusedIndicatorColor = ClaudeOrange,
+                    unfocusedIndicatorColor = ClaudeOutline,
+                    cursorColor = ClaudeOrange,
+                    focusedTextColor = ClaudeDark,
+                    unfocusedTextColor = ClaudeDark,
+                    focusedLabelColor = ClaudeMuted,
+                    unfocusedLabelColor = ClaudeMuted,
+                    focusedPlaceholderColor = ClaudeMuted,
+                    unfocusedPlaceholderColor = ClaudeMuted,
+                ),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Uri,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { save() }),
+                textStyle = MaterialTheme.typography.bodyLarge,
+                placeholder = {
+                    Text(
+                        text = provider.suggestedBaseUrl().ifBlank { "http://host:port/v1" },
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = ClaudeMuted,
+                    )
+                },
+                label = { Text(text = "Server URL (ends in /v1)") },
+            )
+            Spacer(modifier = Modifier.size(6.dp))
+            Text(
+                text = "On a real network this is your machine's LAN address, not localhost.",
+                style = MaterialTheme.typography.labelSmall,
+                color = ClaudeMuted,
+            )
+        }
 
+        Spacer(modifier = Modifier.size(16.dp))
+
+        val canLoad = apiKey.isNotBlank() || !provider.requiresKey
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = if (apiKey.isBlank()) ClaudeSurfaceVariant else ClaudeOrange,
+            color = if (canLoad) ClaudeOrange else ClaudeSurfaceVariant,
             modifier = Modifier
                 .clip(RoundedCornerShape(20.dp))
-                .clickable(enabled = apiKey.isNotBlank(), onClick = onRefreshModels),
+                .clickable(enabled = canLoad, onClick = onRefreshModels),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (apiKey.isBlank()) "Save a key first" else "Reload models",
+                    text = if (canLoad) "Reload models" else "Save a key first",
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (apiKey.isBlank()) ClaudeMuted else Color.White,
+                    color = if (canLoad) Color.White else ClaudeMuted,
                 )
                 if (models.isNotEmpty()) {
                     Spacer(modifier = Modifier.size(8.dp))
@@ -277,10 +357,10 @@ fun ClaudeSettingsScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (models.isEmpty()) {
-                            "No catalog loaded"
-                        } else {
-                            "Search all ${models.size} OpenRouter models"
+                        text = when {
+                            models.isEmpty() -> "No catalog loaded"
+                            provider.isOpenRouter -> "${models.size} ${provider.label} models · ${models.count { it.isFree }} free"
+                            else -> "Search ${models.size} ${provider.label} models"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = ClaudeMuted,
@@ -290,6 +370,22 @@ fun ClaudeSettingsScreen(
                     imageVector = Icons.Filled.KeyboardArrowDown,
                     contentDescription = null,
                     tint = ClaudeMuted,
+                )
+            }
+        }
+
+        if (provider.isOpenRouter) {
+            Spacer(modifier = Modifier.size(10.dp))
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = ClaudeSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "Paid models spend your OpenRouter credits. Only models marked Free cost nothing, and free models are rate-limited.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ClaudeMuted,
+                    modifier = Modifier.padding(12.dp),
                 )
             }
         }
@@ -309,11 +405,30 @@ fun ClaudeSettingsScreen(
                 )
                 Spacer(modifier = Modifier.size(4.dp))
                 Text(
-                    text = "ClaudeSkin 1.3 — a Compose rebuild of Claude's mobile skin. Chats, images, voice input, projects and artifacts live on this device; replies stream from the OpenRouter model you choose.",
+                    text = "ClaudeSkin 1.6 — a Compose rebuild of Claude's mobile skin. Chats, images, voice input, projects, artifacts and code sessions live on this device; replies stream from whichever provider and model you choose, with your own key.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = ClaudeMuted,
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ProviderChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(
+        shape = CircleShape,
+        color = if (selected) ClaudeOrange else Color.White,
+        border = if (selected) null else BorderStroke(1.dp, ClaudeOutline),
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) Color.White else ClaudeDark,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+        )
     }
 }
