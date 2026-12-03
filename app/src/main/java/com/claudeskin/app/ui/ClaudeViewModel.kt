@@ -84,6 +84,9 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     private val _apiKey = MutableStateFlow("")
     val apiKey: StateFlow<String> = _apiKey.asStateFlow()
 
+    private val _userName = MutableStateFlow("")
+    val userName: StateFlow<String> = _userName.asStateFlow()
+
     private val _provider = MutableStateFlow(Provider.OpenRouter)
     val provider: StateFlow<Provider> = _provider.asStateFlow()
 
@@ -106,6 +109,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         _responseSerif.value = prefs.getBoolean(PREF_RESPONSE_SERIF, true)
+        _userName.value = prefs.getString(PREF_USER_NAME, "") ?: ""
         val savedProvider = Provider.fromId(prefs.getString(PREF_PROVIDER, null))
         _provider.value = savedProvider
         _apiKey.value = savedKey(savedProvider)
@@ -377,6 +381,13 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     fun setResponseFont(serif: Boolean) {
         _responseSerif.value = serif
         prefs.edit().putBoolean(PREF_RESPONSE_SERIF, serif).apply()
+    }
+
+    /** Shown in the empty state greeting ("Welcome, <name>"), as in the real app. */
+    fun setUserName(name: String) {
+        val trimmed = name.trim()
+        _userName.value = trimmed
+        prefs.edit().putString(PREF_USER_NAME, trimmed).apply()
     }
 
     fun setProvider(provider: Provider) {
@@ -835,6 +846,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         const val PREFS_NAME = "claudeskin_prefs"
         const val PREF_PROVIDER = "provider_id"
         const val PREF_API_KEY = "openrouter_api_key"
+        const val PREF_USER_NAME = "user_name"
         const val PREF_MODEL = "openrouter_model"
         const val PREF_EFFORT = "reasoning_effort"
         const val PREF_RESPONSE_SERIF = "response_serif"

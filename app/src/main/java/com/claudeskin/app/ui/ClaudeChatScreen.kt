@@ -135,6 +135,7 @@ fun ClaudeChatScreen(
     activeProjectName: String? = null,
     activeSession: String? = null,
     onLeaveSession: () -> Unit = {},
+    greetingName: String = "",
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
@@ -205,6 +206,7 @@ fun ClaudeChatScreen(
                         needsApiKey = needsApiKey,
                         hasModel = selectedModel != null,
                         onOpenSettings = onOpenSettings,
+                        greetingName = greetingName,
                     )
                 }
             } else {
@@ -797,20 +799,15 @@ private fun ErrorReply(
     }
 }
 
-private fun greetingWord(): String {
-    val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-    return when {
-        hour in 5..11 -> "morning"
-        hour in 12..16 -> "afternoon"
-        else -> "evening"
-    }
-}
+private fun greetingWord(name: String): String =
+    if (name.isBlank()) "Welcome" else "Welcome, $name"
 
 @Composable
 fun ClaudeEmptyState(
     needsApiKey: Boolean,
     hasModel: Boolean,
     onOpenSettings: () -> Unit,
+    greetingName: String = "",
 ) {
     val compact = LocalConfiguration.current.screenWidthDp < 360
     Column(
@@ -828,16 +825,18 @@ fun ClaudeEmptyState(
         Spacer(modifier = Modifier.size(if (compact) 10.dp else 14.dp))
         Text(
             text = buildAnnotatedString {
-                append("Good ")
-                withStyle(
-                    SpanStyle(
-                        fontStyle = FontStyle.Italic,
-                        fontFamily = ClaudeSerif,
-                    ),
-                ) {
-                    append(greetingWord())
+                append("Welcome")
+                if (greetingName.isNotBlank()) {
+                    append(", ")
+                    withStyle(
+                        SpanStyle(
+                            fontStyle = FontStyle.Italic,
+                            fontFamily = ClaudeSerif,
+                        ),
+                    ) {
+                        append(greetingName)
+                    }
                 }
-                append(",")
             },
             style = TextStyle(
                 fontFamily = ClaudeSerif,

@@ -92,6 +92,7 @@ fun ClaudeApp() {
 
     val conversations by viewModel.conversations.collectAsState()
     val projects by viewModel.projects.collectAsState()
+    val userName by viewModel.userName.collectAsState()
     val activeProjectId by viewModel.activeProjectId.collectAsState()
     val activeId by viewModel.activeId.collectAsState()
     val messages by viewModel.messages.collectAsState()
@@ -238,6 +239,8 @@ fun ClaudeApp() {
                         ClaudeSettingsScreen(
                             provider = provider,
                             apiKey = apiKey,
+                            userName = userName,
+                            onUserNameChange = { name -> viewModel.setUserName(name) },
                             baseUrl = baseUrl,
                             onProviderChange = { viewModel.setProvider(it) },
                             onApiKeyChange = { key -> viewModel.setApiKey(key) },
@@ -303,6 +306,7 @@ fun ClaudeApp() {
                             onOpenPlus = { plusOpen = true },
                             onRemoveAttachment = { viewModel.removeAttachment(it) },
                             activeProjectName = projects.firstOrNull { it.id == activeProjectId }?.name,
+                            greetingName = userName,
                             onModelLongPress = { effortOpen = true },
                             activeSession = sessions.firstOrNull { it.id == activeSessionId }?.title,
                             onLeaveSession = { viewModel.leaveSession() },

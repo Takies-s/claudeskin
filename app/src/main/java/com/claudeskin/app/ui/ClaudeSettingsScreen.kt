@@ -64,6 +64,8 @@ import com.claudeskin.app.theme.ClaudeSurfaceVariant
 fun ClaudeSettingsScreen(
     provider: Provider,
     apiKey: String,
+    userName: String,
+    onUserNameChange: (String) -> Unit,
     baseUrl: String,
     onProviderChange: (Provider) -> Unit,
     onApiKeyChange: (String) -> Unit,
@@ -341,6 +343,47 @@ fun ClaudeSettingsScreen(
                 color = ClaudeMuted,
             )
         }
+
+        Spacer(modifier = Modifier.size(16.dp))
+        TextField(
+            value = userName,
+            onValueChange = onUserNameChange,
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = Color.White,
+                unfocusedContainerColor = Color.White,
+                focusedIndicatorColor = ClaudeOrange,
+                unfocusedIndicatorColor = ClaudeOutline,
+                cursorColor = ClaudeOrange,
+                focusedTextColor = ClaudeDark,
+                unfocusedTextColor = ClaudeDark,
+                focusedLabelColor = ClaudeMuted,
+                unfocusedLabelColor = ClaudeMuted,
+                focusedPlaceholderColor = ClaudeMuted,
+                unfocusedPlaceholderColor = ClaudeMuted,
+            ),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Text,
+                imeAction = ImeAction.Done,
+            ),
+            textStyle = MaterialTheme.typography.bodyLarge,
+            placeholder = {
+                Text(
+                    text = "Optional",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = ClaudeMuted,
+                )
+            },
+            label = { Text(text = "Your name") },
+        )
+        Spacer(modifier = Modifier.size(6.dp))
+        Text(
+            text = "The empty state greets you by name, like the real app.",
+            style = MaterialTheme.typography.labelSmall,
+            color = ClaudeMuted,
+        )
 
         Spacer(modifier = Modifier.size(16.dp))
 
