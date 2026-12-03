@@ -80,7 +80,6 @@ fun ClaudeDrawer(
     conversations: List<Conversation>,
     projects: List<Project>,
     activeId: String?,
-    userName: String,
     onNewChat: () -> Unit,
     onSelectChat: (String) -> Unit,
     onClose: () -> Unit,
@@ -312,7 +311,7 @@ fun ClaudeDrawer(
                             .clickable(onClick = onOpenSettings),
                     ) {
                         Text(
-                            text = userName.ifBlank { "Local account" },
+                            text = "Local account",
                             style = MaterialTheme.typography.labelLarge,
                             color = ClaudeDark,
                             maxLines = 1,
