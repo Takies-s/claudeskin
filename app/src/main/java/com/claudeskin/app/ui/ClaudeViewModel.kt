@@ -90,6 +90,9 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     private val _baseUrl = MutableStateFlow("")
     val baseUrl: StateFlow<String> = _baseUrl.asStateFlow()
 
+    private val _responseSerif = MutableStateFlow(true)
+    val responseSerif: StateFlow<Boolean> = _responseSerif.asStateFlow()
+
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
@@ -102,6 +105,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     private val drafts = mutableMapOf<String, String>()
 
     init {
+        _responseSerif.value = prefs.getBoolean(PREF_RESPONSE_SERIF, true)
         val savedProvider = Provider.fromId(prefs.getString(PREF_PROVIDER, null))
         _provider.value = savedProvider
         _apiKey.value = savedKey(savedProvider)
@@ -314,6 +318,13 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         return project.id
     }
 
+    fun toggleProjectPin(projectId: String) {
+        _projects.update { list ->
+            list.map { if (it.id == projectId) it.copy(pinned = !it.pinned) else it }
+        }
+        saveProjects()
+    }
+
     fun renameProject(projectId: String, name: String) {
         val clean = name.trim().take(80)
         if (clean.isEmpty()) return
@@ -363,6 +374,11 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
      * Switches provider, remembering a key, base URL and model per provider so
      * moving between OpenRouter and a local server doesn't wipe either.
      */
+    fun setResponseFont(serif: Boolean) {
+        _responseSerif.value = serif
+        prefs.edit().putBoolean(PREF_RESPONSE_SERIF, serif).apply()
+    }
+
     fun setProvider(provider: Provider) {
         if (provider == _provider.value) return
         stopGenerating()
@@ -821,5 +837,6 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         const val PREF_API_KEY = "openrouter_api_key"
         const val PREF_MODEL = "openrouter_model"
         const val PREF_EFFORT = "reasoning_effort"
+        const val PREF_RESPONSE_SERIF = "response_serif"
     }
 }

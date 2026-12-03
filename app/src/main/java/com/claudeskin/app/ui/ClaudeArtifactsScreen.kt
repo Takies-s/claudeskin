@@ -73,6 +73,7 @@ import com.claudeskin.app.data.previewHtml
 import com.claudeskin.app.data.teaser
 import com.claudeskin.app.theme.ClaudeCream
 import com.claudeskin.app.theme.ClaudeDark
+import com.claudeskin.app.theme.ClaudeMono
 import com.claudeskin.app.theme.ClaudeMuted
 import com.claudeskin.app.theme.ClaudeOrange
 import com.claudeskin.app.theme.ClaudeOutline
@@ -324,7 +325,7 @@ private fun ArtifactCard(
             Text(
                 text = teaser(content.code),
                 style = TextStyle(
-                    fontFamily = FontFamily.Monospace,
+                    fontFamily = ClaudeMono,
                     fontSize = 11.5.sp,
                     lineHeight = 16.sp,
                     color = ClaudeMuted,
@@ -467,7 +468,7 @@ fun ArtifactViewer(
                                 Text(
                                     text = content.code,
                                     style = TextStyle(
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = ClaudeMono,
                                         fontSize = 12.5.sp,
                                         lineHeight = 19.sp,
                                         color = ClaudeDark,

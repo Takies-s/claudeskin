@@ -57,6 +57,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
+import com.claudeskin.app.theme.ClaudeSerif
+import com.claudeskin.app.theme.ClaudeSans
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -124,7 +126,7 @@ fun ClaudeDrawer(
                 Text(
                     text = "Claude",
                     style = MaterialTheme.typography.titleLarge.copy(
-                        fontFamily = FontFamily.Serif,
+                        fontFamily = ClaudeSerif,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 26.sp,
                     ),

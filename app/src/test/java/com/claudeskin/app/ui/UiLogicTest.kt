@@ -2,6 +2,7 @@ package com.claudeskin.app.ui
 
 import com.claudeskin.app.data.Conversation
 import com.claudeskin.app.data.OpenRouterModel
+import com.claudeskin.app.data.Project
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -51,5 +52,26 @@ class UiLogicTest {
         val model = OpenRouterModel(id = "x/y", name = "", provider = "X")
         assertEquals("y", shortModelName(model))
         assertEquals("Claude", shortModelName(null))
+    }
+
+    @Test
+    fun `pinned projects sort first and the pinned tab filters`() {
+        val old = Project("a", "Old but pinned", updatedAt = now - 86_400_000L, pinned = true)
+        val fresh = Project("b", "Fresh", updatedAt = now)
+        val list = listOf(fresh, old)
+
+        assertEquals(listOf("a", "b"), projectList(list).map { it.id })
+        assertEquals(listOf("a"), projectList(list, pinnedOnly = true).map { it.id })
+    }
+
+    @Test
+    fun `project search matches names case insensitively`() {
+        val list = listOf(
+            Project("a", "Onboarding revamp"),
+            Project("b", "Wedding site"),
+        )
+        assertEquals(listOf("a"), projectList(list, query = "ONBOARD").map { it.id })
+        assertEquals(listOf("b"), projectList(list, query = "  wedding ").map { it.id })
+        assertTrue(projectList(list, query = "zzz").isEmpty())
     }
 }

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Memory
@@ -127,9 +128,14 @@ fun PlusSheetContent(
         )
         PlusRow(Icons.Outlined.CameraAlt, "Camera", "Take a photo", onCamera)
         PlusRow(Icons.Outlined.Image, "Photos", "From your library", onPhotos)
-        PlusRow(Icons.Outlined.PictureAsPdf, "Files", "Text or PDF on device", onFiles)
+        PlusRow(Icons.Outlined.PictureAsPdf, "Add files", "Text or PDF on device", onFiles)
         HorizontalDivider(color = ClaudeOutline, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
-        PlusRow(Icons.Outlined.FolderOpen, "Projects", "Chat inside a project", onProjects)
+        PlusRow(Icons.Outlined.FolderOpen, "Add to project", "Chat inside a project", onProjects)
+        ResearchRow(
+            onClick = {
+                onUnavailable("Research needs Claude's web search, which this local app can't call.")
+            },
+        )
         PlusRow(Icons.Outlined.Extension, "Connectors", "Not in this local skin", {
             onUnavailable("Connectors need your Claude account, which this local app doesn't use.")
         })
@@ -138,6 +144,63 @@ fun PlusSheetContent(
         })
         PlusRow(Icons.Outlined.Memory, "Model", "Swap the model", onModel)
         Spacer(modifier = Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun ResearchRow(onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(ClaudeSurfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.TravelExplore,
+                contentDescription = null,
+                tint = ClaudeDark,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Spacer(modifier = Modifier.size(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Research",
+                style = MaterialTheme.typography.bodyLarge,
+                color = ClaudeDark,
+            )
+            Text(
+                text = "Not in this local skin",
+                style = MaterialTheme.typography.labelSmall,
+                color = ClaudeMuted,
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(11.dp),
+            color = ClaudeOutline.copy(alpha = 0.55f),
+            modifier = Modifier
+                .size(width = 40.dp, height = 24.dp),
+        ) {
+            Box(contentAlignment = Alignment.CenterEnd) {
+                Box(
+                    modifier = Modifier
+                        .padding(3.dp)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                )
+            }
+        }
     }
 }
 

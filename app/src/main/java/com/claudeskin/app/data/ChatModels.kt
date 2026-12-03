@@ -40,4 +40,6 @@ data class Project(
     val description: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
+    /** Pinned projects sit above the rest in the Projects tab. */
+    val pinned: Boolean = false,
 )

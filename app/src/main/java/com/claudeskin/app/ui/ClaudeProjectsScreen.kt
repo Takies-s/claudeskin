@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -43,6 +44,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import com.claudeskin.app.theme.ClaudeSerif
+import com.claudeskin.app.theme.ClaudeSans
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,9 +68,16 @@ fun ClaudeProjectsScreen(
     onOpen: (String) -> Unit,
     onRename: (String, String) -> Unit,
     onDelete: (String) -> Unit,
+    onPin: (String) -> Unit = {},
 ) {
     var creating by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<Project?>(null) }
+    var pinnedOnly by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+
+    val visible = remember(projects, pinnedOnly, query) {
+        projectList(projects, pinnedOnly, query)
+    }
 
     Column(
         modifier = Modifier
@@ -113,6 +123,79 @@ fun ClaudeProjectsScreen(
             }
         }
 
+        Spacer(modifier = Modifier.size(14.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf(false to "All", true to "Pinned").forEach { (pinned, label) ->
+                val selected = pinnedOnly == pinned
+                Surface(
+                    shape = CircleShape,
+                    color = if (selected) ClaudeDark else Color.Transparent,
+                    border = if (selected) null else BorderStroke(1.dp, ClaudeOutline),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { pinnedOnly = pinned },
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) Color.White else ClaudeMuted,
+                        modifier = Modifier.padding(horizontal = 15.dp, vertical = 7.dp),
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.size(10.dp))
+
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = Color.White,
+            border = BorderStroke(1.dp, ClaudeOutline),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = null,
+                    tint = ClaudeMuted,
+                    modifier = Modifier.size(17.dp),
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                BasicTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = ClaudeDark),
+                    cursorBrush = SolidColor(ClaudeOrange),
+                    modifier = Modifier.weight(1f),
+                    decorationBox = { inner ->
+                        Box {
+                            if (query.isEmpty()) {
+                                Text(
+                                    text = "Search projects",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ClaudeMuted,
+                                )
+                            }
+                            inner()
+                        }
+                    },
+                )
+            }
+        }
+
         Spacer(modifier = Modifier.size(16.dp))
 
         if (projects.isEmpty()) {
@@ -137,6 +220,23 @@ fun ClaudeProjectsScreen(
                     )
                 }
             }
+        } else if (visible.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = when {
+                        query.isNotBlank() -> "No projects match \"${query.trim()}\""
+                        pinnedOnly -> "Nothing pinned yet"
+                        else -> "No projects yet"
+                    },
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = ClaudeMuted,
+                )
+            }
         } else {
             LazyColumn(
                 modifier = Modifier
@@ -149,13 +249,14 @@ fun ClaudeProjectsScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(projects.sortedByDescending { it.updatedAt }, key = { it.id }) { project ->
+                items(visible, key = { it.id }) { project ->
                     ProjectCard(
                         project = project,
                         chatCount = conversations.count { it.projectId == project.id },
                         onOpen = { onOpen(project.id) },
                         onRename = { renaming = project },
                         onDelete = { onDelete(project.id) },
+                        onPin = { onPin(project.id) },
                     )
                 }
             }
@@ -187,6 +288,18 @@ fun ClaudeProjectsScreen(
             },
         )
     }
+}
+
+/**
+ * Pinned projects first, then most recently touched. The tabs and the search
+ * box both narrow this same list.
+ */
+fun projectList(projects: List<Project>, pinnedOnly: Boolean = false, query: String = ""): List<Project> {
+    val q = query.trim()
+    return projects
+        .filter { !pinnedOnly || it.pinned }
+        .filter { q.isEmpty() || it.name.contains(q, ignoreCase = true) }
+        .sortedWith(compareByDescending<Project> { it.pinned }.thenByDescending { it.updatedAt })
 }
 
 @Composable
@@ -240,6 +353,7 @@ private fun ProjectCard(
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    onPin: () -> Unit = {},
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     Surface(
@@ -278,15 +392,29 @@ private fun ProjectCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = when (chatCount) {
-                        0 -> "No chats"
-                        1 -> "1 chat"
-                        else -> "$chatCount chats"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ClaudeMuted,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (project.pinned) {
+                        Text(
+                            text = "Pinned",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ClaudeOrange,
+                        )
+                        Text(
+                            text = "  ·  ",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ClaudeMuted,
+                        )
+                    }
+                    Text(
+                        text = when (chatCount) {
+                            0 -> "No chats"
+                            1 -> "1 chat"
+                            else -> "$chatCount chats"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ClaudeMuted,
+                    )
+                }
             }
             Box {
                 Box(
@@ -308,6 +436,13 @@ private fun ProjectCard(
                     onDismissRequest = { menuOpen = false },
                     containerColor = Color(0xFFFCFBF8),
                 ) {
+                    DropdownMenuItem(
+                        text = { Text(if (project.pinned) "Unpin" else "Pin", color = ClaudeDark) },
+                        onClick = {
+                            menuOpen = false
+                            onPin()
+                        },
+                    )
                     DropdownMenuItem(
                         text = { Text("Rename", color = ClaudeDark) },
                         onClick = {
@@ -474,7 +609,7 @@ fun NameDialog(
                     textStyle = TextStyle(
                         color = ClaudeDark,
                         fontSize = 16.sp,
-                        fontFamily = FontFamily.SansSerif,
+                        fontFamily = ClaudeSans,
                     ),
                     cursorBrush = SolidColor(ClaudeOrange),
                     modifier = Modifier

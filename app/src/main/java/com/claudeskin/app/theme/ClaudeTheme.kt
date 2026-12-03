@@ -7,6 +7,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -62,59 +63,64 @@ val ClaudeShapes = Shapes(
 
 val ClaudeTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = FontFamily.Serif,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = ClaudeSerif,
+        fontWeight = FontWeight.Normal,
         fontSize = 32.sp,
-        lineHeight = 40.sp,
+        lineHeight = 38.sp,
+        letterSpacing = (-0.6).sp,
         color = ClaudeDark,
     ),
     headlineMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.SemiBold,
+        fontFamily = ClaudeSerif,
+        fontWeight = FontWeight.Normal,
         fontSize = 24.sp,
-        lineHeight = 32.sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.3).sp,
         color = ClaudeDark,
     ),
     titleLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = ClaudeSans,
         fontWeight = FontWeight.SemiBold,
         fontSize = 22.sp,
         lineHeight = 28.sp,
         color = ClaudeDark,
     ),
     titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = ClaudeSans,
         fontWeight = FontWeight.Medium,
         fontSize = 16.sp,
         lineHeight = 24.sp,
         color = ClaudeDark,
     ),
     bodyLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = ClaudeSans,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
-        lineHeight = 25.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.1.sp,
         color = ClaudeDark,
     ),
     bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = ClaudeSans,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 21.sp,
         color = ClaudeDark,
     ),
     labelLarge = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = ClaudeSans,
         fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
         lineHeight = 20.sp,
+        letterSpacing = 0.1.sp,
         color = ClaudeDark,
     ),
     labelSmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = ClaudeSans,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
+        letterSpacing = 0.2.sp,
         color = ClaudeDark,
     ),
 )
@@ -129,11 +135,19 @@ fun ClaudeTheme(content: @Composable () -> Unit) {
     )
 }
 
+/**
+ * The face used for Claude's replies. The real app lets you pick between its
+ * serif and sans faces in Settings, so the choice is threaded through here.
+ */
+val LocalAssistantFont = staticCompositionLocalOf<FontFamily> { ClaudeSerif }
+
 /** Assistant prose style: Claude renders assistant replies in a serif face. */
+@Composable
 fun assistantTextStyle(): TextStyle = TextStyle(
-    fontFamily = FontFamily.Serif,
+    fontFamily = LocalAssistantFont.current,
     fontWeight = FontWeight.Normal,
     fontSize = 17.sp,
-    lineHeight = 27.sp,
+    lineHeight = 28.sp,
+    letterSpacing = 0.05.sp,
     color = ClaudeDark,
 )

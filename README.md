@@ -9,6 +9,34 @@ Groq, Mistral, DeepSeek, xAI, Together, Ollama or any OpenAI-compatible server**
 > follows Anthropic's November 2026 Android redesign, and replies stream from
 > whichever OpenRouter model you pick.
 
+## What's new in 1.7
+
+This release closes the gap between the skin and the real app: typography, icons
+and the details the November redesign added.
+
+- **Bundled faces instead of system defaults.** Assistant prose is now Source
+  Serif 4 (with a real italic for the greeting), chrome and labels are Inter, and
+  code is JetBrains Mono. All three are variable fonts on the weight axis, so
+  nothing is synthetically bolded, and optical sizing keeps 13sp text from
+  looking thin. Claude's own Copernicus and Styrene are not redistributable, so
+  these are the closest open faces; the scale, tracking and 17/28sp body rhythm
+  follow the real thing.
+- **Display type at weight 400** with negative tracking, as Anthropic sets it,
+  instead of the semibold headings the earlier builds used.
+- **Hand-drawn line icons** for the top bar and composer — hamburger, compose,
+  plus, microphone and the send arrow are strokes drawn to the app's own
+  geometry rather than Material glyphs.
+- **Empty state redrawn**: the citrus-and-hand line illustration sits above the
+  greting, and the salutation's time word is set in serif italic.
+- **Projects tab gets Pinned and All**, with a search box on the same row as the
+  segment control. Long-press-free: the card's overflow menu can pin or unpin,
+  and pinned projects carry an orange label above their chat count.
+- **Response font setting.** Settings now has Serif and Sans for Claude's replies
+  (interface text stays sans), saved across launches — matching the font picker
+  the real app shipped with the redesign.
+- **"Add to chat" sheet wording** now reads Camera, Photos, Add files, Add to
+  project, Research, Connectors, Skills, Model, in that order.
+
 ## What's new in 1.6
 
 - **Eleven providers, one skin.** OpenRouter plus Anthropic, OpenAI, Google
@@ -96,6 +124,10 @@ Groq, Mistral, DeepSeek, xAI, Together, Ollama or any OpenAI-compatible server**
   provider, catalog reload.
 - **Errors** — typed exceptions keep the HTTP status and upstream error
   code/provider, rendered as assistant error cards with Retry / Change model.
+- **Appearance** — Source Serif 4 for replies (or Inter, your choice in Settings),
+  Inter for chrome, JetBrains Mono for code, all bundled; display sizes set at
+  weight 400 with negative tracking.
+- **Projects** — Pinned and All views, search by name, pin from the card menu.
 - **Persistence** — conversations saved as JSON in app-private storage; partial
   replies are kept when you stop or switch chats.
 - **Phone-first** — portrait-locked, controls resize for narrow screens.
@@ -132,8 +164,8 @@ Two builds are produced:
 Copies sit in the repo root:
 
 ```bash
-adb install -r ClaudeSkin-1.6.apk          # release, minified
-adb install -r ClaudeSkin-1.6-debug.apk    # debug
+adb install -r ClaudeSkin-1.7.apk          # release, minified
+adb install -r ClaudeSkin-1.7-debug.apk    # debug
 ```
 
 Or copy the APK to the phone and open it (allow "install unknown apps" for your
@@ -166,7 +198,7 @@ export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 ./gradlew assembleDebug
 ```
 
-Verify with `./gradlew testDebugUnitTest lintDebug` (58 tests: Markdown parsing,
+Verify with `./gradlew testDebugUnitTest lintDebug` (63 tests: Markdown parsing,
 request building for both wire protocols, catalog parsing and pricing, list and
 scroll logic, and Robolectric renders of every screen plus the paid-model
 confirmation). Build the release APK with `./gradlew assembleRelease`.

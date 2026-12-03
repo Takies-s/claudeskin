@@ -47,6 +47,7 @@ import com.claudeskin.app.data.Markdown
 import com.claudeskin.app.data.MdBlock
 import com.claudeskin.app.data.MdSpan
 import com.claudeskin.app.theme.ClaudeDark
+import com.claudeskin.app.theme.ClaudeMono
 import com.claudeskin.app.theme.ClaudeMuted
 import com.claudeskin.app.theme.ClaudeOrange
 import com.claudeskin.app.theme.ClaudeOutline
@@ -249,7 +250,7 @@ private fun CodeCard(language: String?, code: String) {
                 Text(
                     text = code,
                     style = TextStyle(
-                        fontFamily = FontFamily.Monospace,
+                        fontFamily = ClaudeMono,
                         fontSize = 13.sp,
                         lineHeight = 20.sp,
                         color = ClaudeDark,
@@ -268,7 +269,7 @@ fun annotated(spans: List<MdSpan>): AnnotatedString = buildAnnotatedString {
             SpanStyle(
                 fontWeight = if (span.bold) FontWeight.SemiBold else null,
                 fontStyle = if (span.italic) FontStyle.Italic else null,
-                fontFamily = if (span.code) FontFamily.Monospace else null,
+                fontFamily = if (span.code) ClaudeMono else null,
                 fontSize = if (span.code) 15.5.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
                 background = if (span.code) Color(0xFFEDEBE4) else Color.Unspecified,
                 textDecoration = when {

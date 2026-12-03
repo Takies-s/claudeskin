@@ -34,7 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AddComment
-import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.HorizontalDivider
@@ -47,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +74,9 @@ import com.claudeskin.app.data.artifactsOf
 import com.claudeskin.app.theme.ClaudeCream
 import com.claudeskin.app.theme.ClaudeDark
 import com.claudeskin.app.theme.ClaudeMuted
+import com.claudeskin.app.theme.ClaudeSans
+import com.claudeskin.app.theme.ClaudeSerif
+import com.claudeskin.app.theme.LocalAssistantFont
 import com.claudeskin.app.theme.ClaudeOutline
 import kotlinx.coroutines.launch
 
@@ -98,6 +102,7 @@ fun ClaudeApp() {
     val apiKey by viewModel.apiKey.collectAsState()
     val provider by viewModel.provider.collectAsState()
     val baseUrl by viewModel.baseUrl.collectAsState()
+    val responseSerif by viewModel.responseSerif.collectAsState()
     val error by viewModel.error.collectAsState()
     val effort by viewModel.effort.collectAsState()
     val sessions by viewModel.sessions.collectAsState()
@@ -241,6 +246,8 @@ fun ClaudeApp() {
                             onRefreshModels = { viewModel.refreshModels() },
                             onOpenModelPicker = { modelSheetOpen = true },
                             onBack = { pushed = null },
+                            responseSerif = responseSerif,
+                            onResponseFontChange = { viewModel.setResponseFont(it) },
                         )
                     }
 
@@ -275,7 +282,10 @@ fun ClaudeApp() {
                     beyondViewportPageCount = 1,
                 ) { page ->
                     when (Tab.entries[page]) {
-                        Tab.Chat -> ClaudeChatScreen(
+                        Tab.Chat -> CompositionLocalProvider(
+                            LocalAssistantFont provides if (responseSerif) ClaudeSerif else ClaudeSans,
+                        ) {
+                        ClaudeChatScreen(
                             messages = messages,
                             generating = generating,
                             input = input,
@@ -295,6 +305,7 @@ fun ClaudeApp() {
                             activeSession = sessions.firstOrNull { it.id == activeSessionId }?.title,
                             onLeaveSession = { viewModel.leaveSession() },
                         )
+                        }
 
                         Tab.Projects -> ClaudeProjectsScreen(
                             projects = projects,
@@ -307,6 +318,7 @@ fun ClaudeApp() {
                             onOpen = { id -> pushed = Pushed.ProjectChats(id) },
                             onRename = { id, name -> viewModel.renameProject(id, name) },
                             onDelete = { id -> viewModel.deleteProject(id) },
+                            onPin = { id -> viewModel.toggleProjectPin(id) },
                         )
 
                         Tab.Code -> ClaudeCodeScreen(
@@ -486,19 +498,24 @@ fun ClaudeTopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
-            shape = CircleShape,
+            shape = RoundedCornerShape(15.dp),
             color = Color.White,
             shadowElevation = 1.dp,
             modifier = Modifier
                 .size(44.dp)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(15.dp))
                 .clickable(onClick = onMenuClick),
         ) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
-                ClaudeStarburst(modifier = Modifier.size(22.dp))
+                Icon(
+                    imageVector = ClaudeIcons.Hamburger,
+                    contentDescription = "Open sidebar",
+                    tint = ClaudeDark,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
 
@@ -522,10 +539,10 @@ fun ClaudeTopBar(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.AddComment,
+                        imageVector = ClaudeIcons.Compose,
                         contentDescription = "New chat",
                         tint = ClaudeDark,
-                        modifier = Modifier.size(21.dp),
+                        modifier = Modifier.size(20.dp),
                     )
                 }
 
@@ -538,7 +555,7 @@ fun ClaudeTopBar(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.MoreHoriz,
+                            imageVector = Icons.Outlined.MoreHoriz,
                             contentDescription = "More options",
                             tint = ClaudeDark,
                             modifier = Modifier.size(20.dp),

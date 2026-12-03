@@ -215,7 +215,7 @@ class ScreenShotsTest {
             ClaudeTheme {
                 ClaudeProjectsScreen(
                     projects = listOf(
-                        Project("p1", "Onboarding revamp", updatedAt = System.currentTimeMillis()),
+                        Project("p1", "Onboarding revamp", updatedAt = System.currentTimeMillis(), pinned = true),
                         Project("p2", "Wedding site", updatedAt = System.currentTimeMillis() - 86_400_000),
                     ),
                     conversations = conversations,

@@ -50,6 +50,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.claudeskin.app.data.OpenRouterModel
 import com.claudeskin.app.data.Provider
 import com.claudeskin.app.theme.ClaudeCream
@@ -72,6 +73,8 @@ fun ClaudeSettingsScreen(
     onRefreshModels: () -> Unit,
     onOpenModelPicker: () -> Unit,
     onBack: () -> Unit,
+    responseSerif: Boolean = true,
+    onResponseFontChange: (Boolean) -> Unit = {},
 ) {
     val selectedModel = models.firstOrNull { it.id == selectedModelId }
     var draft by remember { mutableStateOf(apiKey) }
@@ -136,6 +139,48 @@ fun ClaudeSettingsScreen(
         }
 
         Spacer(modifier = Modifier.size(20.dp))
+
+        Text(
+            text = "Response font",
+            style = MaterialTheme.typography.titleMedium,
+            color = ClaudeDark,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(true to "Serif", false to "Sans").forEach { (serif, label) ->
+                val selected = responseSerif == serif
+                Surface(
+                    shape = CircleShape,
+                    color = if (selected) ClaudeDark else Color.White,
+                    border = if (selected) null else BorderStroke(1.dp, ClaudeOutline),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable { onResponseFontChange(serif) },
+                ) {
+                    Text(
+                        text = label,
+                        style = if (serif) {
+                            com.claudeskin.app.theme.assistantTextStyle().copy(
+                                fontSize = 14.sp,
+                                lineHeight = 18.sp,
+                            )
+                        } else {
+                            MaterialTheme.typography.labelLarge
+                        },
+                        color = if (selected) Color.White else ClaudeDark,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+
+        Text(
+            text = "How Claude's replies are set. Interface text always uses the sans face.",
+            style = MaterialTheme.typography.labelSmall,
+            color = ClaudeMuted,
+            modifier = Modifier.padding(top = 6.dp, bottom = 14.dp),
+        )
 
         Text(
             text = "Provider",

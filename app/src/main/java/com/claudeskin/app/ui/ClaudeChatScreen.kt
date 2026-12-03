@@ -79,8 +79,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
+import com.claudeskin.app.theme.ClaudeSerif
+import com.claudeskin.app.theme.ClaudeMono
+import com.claudeskin.app.theme.ClaudeSans
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -716,7 +723,7 @@ private fun ErrorReply(
                     Text(
                         text = message.errorCode,
                         style = TextStyle(
-                            fontFamily = FontFamily.Monospace,
+                            fontFamily = ClaudeMono,
                             fontSize = 11.5.sp,
                             lineHeight = 15.sp,
                             fontWeight = FontWeight.Medium,
@@ -778,12 +785,12 @@ private fun ErrorReply(
     }
 }
 
-private fun greeting(): String {
+private fun greetingWord(): String {
     val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     return when {
-        hour in 5..11 -> "Good morning"
-        hour in 12..16 -> "Good afternoon"
-        else -> "Good evening"
+        hour in 5..11 -> "morning"
+        hour in 12..16 -> "afternoon"
+        else -> "evening"
     }
 }
 
@@ -801,15 +808,31 @@ fun ClaudeEmptyState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        ClaudeStarburst(modifier = Modifier.size(if (compact) 34.dp else 38.dp))
-        Spacer(modifier = Modifier.size(18.dp))
+        ClaudeEmptyArt(
+            modifier = Modifier
+                .fillMaxWidth(if (compact) 0.66f else 0.74f)
+                .height(if (compact) 158.dp else 186.dp),
+        )
+        Spacer(modifier = Modifier.size(if (compact) 10.dp else 14.dp))
         Text(
-            text = greeting(),
+            text = buildAnnotatedString {
+                append("Good ")
+                withStyle(
+                    SpanStyle(
+                        fontStyle = FontStyle.Italic,
+                        fontFamily = ClaudeSerif,
+                    ),
+                ) {
+                    append(greetingWord())
+                }
+                append(",")
+            },
             style = TextStyle(
-                fontFamily = FontFamily.Serif,
+                fontFamily = ClaudeSerif,
                 fontWeight = FontWeight.Normal,
-                fontSize = if (compact) 25.sp else 28.sp,
+                fontSize = if (compact) 26.sp else 29.sp,
                 lineHeight = if (compact) 32.sp else 36.sp,
+                letterSpacing = (-0.5).sp,
                 color = ClaudeDark,
             ),
             textAlign = TextAlign.Center,
@@ -947,10 +970,10 @@ fun ClaudeComposer(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Add,
+                            imageVector = ClaudeIcons.Plus,
                             contentDescription = "Attach image",
                             tint = ClaudeDark,
-                            modifier = Modifier.size(if (compact) 19.dp else 21.dp),
+                            modifier = Modifier.size(if (compact) 20.dp else 22.dp),
                         )
                     }
                 }
@@ -1001,10 +1024,10 @@ fun ClaudeComposer(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Mic,
+                            imageVector = ClaudeIcons.Mic,
                             contentDescription = "Voice input",
                             tint = ClaudeDark,
-                            modifier = Modifier.size(if (compact) 18.dp else 19.dp),
+                            modifier = Modifier.size(if (compact) 20.dp else 21.dp),
                         )
                     }
                 }
@@ -1044,10 +1067,10 @@ fun ClaudeComposer(
                             }
                             canSend -> {
                                 Icon(
-                                    imageVector = Icons.Filled.ArrowUpward,
+                                    imageVector = ClaudeIcons.ArrowUp,
                                     contentDescription = "Send message",
                                     tint = Color.White,
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(21.dp),
                                 )
                             }
                             else -> {
