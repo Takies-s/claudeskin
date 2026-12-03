@@ -3,24 +3,32 @@ package com.claudeskin.app.ui
 import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
+import android.graphics.Bitmap
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.claudeskin.app.data.Attachment
 import com.claudeskin.app.data.ChatMessage
+import com.claudeskin.app.data.ChatTurn
 import com.claudeskin.app.data.Conversation
+import com.claudeskin.app.data.MediaStore
 import com.claudeskin.app.data.OpenRouter
 import com.claudeskin.app.data.OpenRouterException
 import com.claudeskin.app.data.OpenRouterModel
+import com.claudeskin.app.data.Project
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.reflect.TypeToken
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class ClaudeViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -28,12 +36,19 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val gson: Gson = GsonBuilder().setPrettyPrinting().create()
     private val chatsFile = File(application.filesDir, "conversations.json")
+    private val projectsFile = File(application.filesDir, "projects.json")
 
     private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
     val conversations: StateFlow<List<Conversation>> = _conversations.asStateFlow()
 
+    private val _projects = MutableStateFlow<List<Project>>(emptyList())
+    val projects: StateFlow<List<Project>> = _projects.asStateFlow()
+
     private val _activeId = MutableStateFlow<String?>(null)
     val activeId: StateFlow<String?> = _activeId.asStateFlow()
+
+    private val _activeProjectId = MutableStateFlow<String?>(null)
+    val activeProjectId: StateFlow<String?> = _activeProjectId.asStateFlow()
 
     private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
@@ -44,11 +59,17 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     private val _input = MutableStateFlow("")
     val input: StateFlow<String> = _input.asStateFlow()
 
+    private val _pendingAttachments = MutableStateFlow<List<Attachment>>(emptyList())
+    val pendingAttachments: StateFlow<List<Attachment>> = _pendingAttachments.asStateFlow()
+
     private val _models = MutableStateFlow<List<OpenRouterModel>>(emptyList())
     val models: StateFlow<List<OpenRouterModel>> = _models.asStateFlow()
 
     private val _selectedModelId = MutableStateFlow(OpenRouter.DEFAULT_MODEL)
     val selectedModelId: StateFlow<String> = _selectedModelId.asStateFlow()
+
+    private val _effort = MutableStateFlow(Effort.Medium)
+    val effort: StateFlow<Effort> = _effort.asStateFlow()
 
     private val _apiKey = MutableStateFlow("")
     val apiKey: StateFlow<String> = _apiKey.asStateFlow()
@@ -59,10 +80,19 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     private var activeCall: okhttp3.Call? = null
     private var generationId: String? = null
     private var catalogLoading = false
+    private var catalogStale = true
+
+    /** Unsent text survives switching chats during this session. */
+    private val drafts = mutableMapOf<String, String>()
 
     init {
         _apiKey.value = prefs.getString(PREF_API_KEY, "") ?: ""
-        _selectedModelId.value = prefs.getString(PREF_MODEL, OpenRouter.DEFAULT_MODEL) ?: OpenRouter.DEFAULT_MODEL
+        _selectedModelId.value =
+            prefs.getString(PREF_MODEL, OpenRouter.DEFAULT_MODEL) ?: OpenRouter.DEFAULT_MODEL
+        _effort.value = runCatching {
+            Effort.valueOf(prefs.getString(PREF_EFFORT, Effort.Medium.name) ?: Effort.Medium.name)
+        }.getOrDefault(Effort.Medium)
+        loadProjects()
         loadChats()
         refreshModels()
     }
@@ -80,11 +110,22 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         } catch (_: Exception) {
             // start fresh on corrupt file
         }
-        val active = _activeId.value
-        val convo = _conversations.value.firstOrNull { it.id == active } ?: _conversations.value.lastOrNull()
+        val convo = _conversations.value.maxByOrNull { it.updatedAt }
         if (convo != null) {
             _activeId.value = convo.id
+            _activeProjectId.value = convo.projectId
             _messages.value = convo.messages
+        }
+    }
+
+    private fun loadProjects() {
+        try {
+            if (projectsFile.exists()) {
+                val type = object : TypeToken<List<Project>>() {}.type
+                _projects.value = gson.fromJson(projectsFile.readText(), type) ?: emptyList()
+            }
+        } catch (_: Exception) {
+            _projects.value = emptyList()
         }
     }
 
@@ -95,35 +136,120 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun saveProjects() {
+        try {
+            projectsFile.writeText(gson.toJson(_projects.value))
+        } catch (_: Exception) {
+        }
+    }
+
     // ---------- conversations ----------
 
-    fun newChat() {
+    fun newChat(projectId: String? = _activeProjectId.value) {
+        stashDraft()
         if (generating.value) stopGenerating()
         _activeId.value = null
+        _activeProjectId.value = projectId
         _messages.value = emptyList()
-        _input.value = ""
+        _input.value = drafts[draftKey()] ?: ""
     }
 
     fun selectChat(convoId: String) {
+        stashDraft()
         if (generating.value) stopGenerating()
+        val convo = _conversations.value.firstOrNull { it.id == convoId } ?: return
         _activeId.value = convoId
-        _messages.value = _conversations.value.firstOrNull { it.id == convoId }?.messages ?: emptyList()
+        _activeProjectId.value = convo.projectId
+        _messages.value = convo.messages
+        _input.value = drafts[draftKey()] ?: ""
     }
 
     fun clearConversation() {
         val convoId = _activeId.value ?: return
-        _conversations.update { list ->
-            list.map { if (it.id == convoId) it.copy(messages = emptyList(), updatedAt = System.currentTimeMillis()) else it }
-        }
         _messages.value = emptyList()
+        _conversations.update { list ->
+            list.map {
+                if (it.id == convoId) {
+                    it.copy(messages = emptyList(), updatedAt = System.currentTimeMillis())
+                } else {
+                    it
+                }
+            }
+        }
         saveChats()
+    }
+
+    fun renameConversation(convoId: String, title: String) {
+        val clean = title.trim().take(120)
+        if (clean.isEmpty()) return
+        _conversations.update { list ->
+            list.map { if (it.id == convoId) it.copy(title = clean) else it }
+        }
+        saveChats()
+    }
+
+    fun deleteConversation(convoId: String) {
+        _conversations.update { list -> list.filterNot { it.id == convoId } }
+        val removed = _conversations.value
+        if (_activeId.value == convoId) {
+            val next = removed.maxByOrNull { it.updatedAt }
+            _activeId.value = next?.id
+            _messages.value = next?.messages ?: emptyList()
+            _input.value = ""
+            _activeProjectId.value = next?.projectId
+        }
+        saveChats()
+    }
+
+    // ---------- projects ----------
+
+    fun createProject(name: String): String? {
+        val clean = name.trim().take(80)
+        if (clean.isEmpty()) return null
+        val project = Project(id = UUID.randomUUID().toString(), name = clean)
+        _projects.update { it + project }
+        saveProjects()
+        return project.id
+    }
+
+    fun renameProject(projectId: String, name: String) {
+        val clean = name.trim().take(80)
+        if (clean.isEmpty()) return
+        _projects.update { list ->
+            list.map { if (it.id == projectId) it.copy(name = clean, updatedAt = System.currentTimeMillis()) else it }
+        }
+        saveProjects()
+    }
+
+    fun deleteProject(projectId: String) {
+        _projects.update { list -> list.filterNot { it.id == projectId } }
+        _conversations.update { list ->
+            list.map { if (it.projectId == projectId) it.copy(projectId = null) else it }
+        }
+        if (_activeProjectId.value == projectId) _activeProjectId.value = null
+        saveProjects()
+        saveChats()
+    }
+
+    fun setActiveProject(projectId: String?) {
+        _activeProjectId.value = projectId
     }
 
     // ---------- settings ----------
 
     fun setApiKey(key: String) {
-        _apiKey.value = key
-        prefs.edit().putString(PREF_API_KEY, key).apply()
+        val clean = key.trim()
+        if (clean == _apiKey.value) return
+        _apiKey.value = clean
+        prefs.edit().putString(PREF_API_KEY, clean).apply()
+        catalogStale = true
+        _models.value = emptyList()
+        if (clean.isNotBlank()) refreshModels()
+    }
+
+    fun setEffort(effort: Effort) {
+        _effort.value = effort
+        prefs.edit().putString(PREF_EFFORT, effort.name).apply()
     }
 
     fun setSelectedModel(modelId: String) {
@@ -131,30 +257,91 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         prefs.edit().putString(PREF_MODEL, modelId).apply()
     }
 
-    // ---------- input ----------
+    // ---------- input & attachments ----------
 
     fun updateInput(text: String) {
         _input.value = text
+        drafts[draftKey()] = text
     }
 
-    fun clearInput() {
-        _input.value = ""
+    private fun draftKey(): String = _activeId.value ?: "new:${_activeProjectId.value ?: ""}"
+
+    private fun stashDraft() {
+        drafts[draftKey()] = _input.value
+    }
+
+    fun addAttachment(uri: Uri) {
+        if (_pendingAttachments.value.size >= MediaStore.MAX_IMAGES) {
+            _error.value = "Up to ${MediaStore.MAX_IMAGES} images per message."
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val attachment = withContext(Dispatchers.IO) {
+                    MediaStore.importImage(getApplication(), uri)
+                }
+                _pendingAttachments.update { it + attachment }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _error.value = e.message ?: "Couldn't attach that image."
+            }
+        }
+    }
+
+    fun addAttachment(bitmap: Bitmap) {
+        if (_pendingAttachments.value.size >= MediaStore.MAX_IMAGES) {
+            _error.value = "Up to ${MediaStore.MAX_IMAGES} images per message."
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val attachment = withContext(Dispatchers.IO) {
+                    MediaStore.importBitmap(getApplication(), bitmap)
+                }
+                _pendingAttachments.update { it + attachment }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _error.value = e.message ?: "Couldn't attach that photo."
+            }
+        }
+    }
+
+    fun removeAttachment(attachmentId: String) {
+        val attachment = _pendingAttachments.value.firstOrNull { it.id == attachmentId } ?: return
+        _pendingAttachments.update { list -> list.filterNot { it.id == attachmentId } }
+        viewModelScope.launch(Dispatchers.IO) {
+            MediaStore.delete(getApplication(), attachment)
+        }
+    }
+
+    private fun clearAttachments() {
+        val attachments = _pendingAttachments.value
+        _pendingAttachments.value = emptyList()
+        if (attachments.isNotEmpty()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                attachments.forEach { MediaStore.delete(getApplication(), it) }
+            }
+        }
     }
 
     // ---------- model catalog ----------
 
     fun refreshModels() {
         val key = _apiKey.value
-        if (key.isBlank() || catalogLoading) {
-            if (key.isBlank()) _models.value = emptyList()
+        if (key.isBlank()) {
+            _models.value = emptyList()
             return
         }
+        if (catalogLoading) return
         catalogLoading = true
         viewModelScope.launch {
             try {
                 val fetched = OpenRouter.fetchModels(key)
                 val sorted = sortModels(fetched)
                 _models.value = sorted
+                catalogStale = false
                 if (sorted.isNotEmpty() && sorted.none { it.id == _selectedModelId.value }) {
                     val preferred = sorted.firstOrNull { it.id.startsWith("anthropic/") } ?: sorted.first()
                     setSelectedModel(preferred.id)
@@ -175,9 +362,10 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun sortModels(models: List<OpenRouterModel>): List<OpenRouterModel> {
-        fun isClaude(m: OpenRouterModel) = m.provider.contains("Anthropic", ignoreCase = true) ||
-            m.id.contains("anthropic/", ignoreCase = true) ||
-            m.id.contains("claude", ignoreCase = true)
+        fun isClaude(m: OpenRouterModel) =
+            m.provider.contains("Anthropic", ignoreCase = true) ||
+                m.id.contains("anthropic/", ignoreCase = true) ||
+                m.id.contains("claude", ignoreCase = true)
         return models.sortedWith(
             compareBy(
                 { if (isClaude(it)) 0 else 1 },
@@ -191,34 +379,52 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
 
     fun send(text: String) {
         val trimmed = text.trim()
-        if (trimmed.isEmpty() || _generating.value) return
+        if ((trimmed.isEmpty() && _pendingAttachments.value.isEmpty()) || _generating.value) return
         if (_apiKey.value.isBlank()) {
             _error.value = "Add your OpenRouter API key in Settings first."
             return
+        }
+        if (catalogStale && _models.value.isEmpty()) {
+            refreshModels()
         }
 
         val existing = _activeId.value?.takeIf { id -> _conversations.value.any { it.id == id } }
         if (existing == null) {
             val convo = Conversation(
                 id = UUID.randomUUID().toString(),
-                title = trimmed.take(60),
+                title = trimmed.take(60).ifBlank { "Image" },
                 messages = emptyList(),
                 updatedAt = System.currentTimeMillis(),
+                projectId = _activeProjectId.value,
             )
             _conversations.update { it + convo }
             _activeId.value = convo.id
+            drafts.remove(draftKey())
         }
-        val modelId = _selectedModelId.value
 
-        val userMsg = ChatMessage(id = UUID.randomUUID().toString(), role = "user", content = trimmed, modelId = modelId)
-        val assistantMsg = ChatMessage(id = UUID.randomUUID().toString(), role = "assistant", content = "", modelId = modelId)
+        val modelId = resolveModelId()
+        val attachments = _pendingAttachments.value
+        val userMsg = ChatMessage(
+            id = UUID.randomUUID().toString(),
+            role = "user",
+            content = trimmed,
+            modelId = modelId,
+            attachments = attachments,
+        )
+        val assistantMsg = ChatMessage(
+            id = UUID.randomUUID().toString(),
+            role = "assistant",
+            content = "",
+            modelId = modelId,
+        )
 
         val newMessages = _messages.value + userMsg + assistantMsg
         commitMessages(newMessages)
         _input.value = ""
+        drafts[draftKey()] = ""
+        _pendingAttachments.value = emptyList()
 
-        val history = historyOf(newMessages)
-        startGeneration(history, modelId, assistantMsg)
+        startGeneration(messages = newMessages, modelId = modelId, assistantMsg = assistantMsg)
     }
 
     /** Re-sends the user turn that produced [errorMessageId], replacing the failed reply. */
@@ -234,7 +440,8 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
-        val modelId = _selectedModelId.value
+        val failed = list[index]
+        val modelId = failed.modelId?.takeIf { it.isNotBlank() } ?: resolveModelId()
         val assistantMsg = ChatMessage(
             id = UUID.randomUUID().toString(),
             role = "assistant",
@@ -242,63 +449,107 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
             modelId = modelId,
         )
         commitMessages(base + assistantMsg)
-        startGeneration(historyOf(base), modelId, assistantMsg)
+        startGeneration(messages = base + assistantMsg, modelId = modelId, assistantMsg = assistantMsg)
     }
 
-    private fun historyOf(messages: List<ChatMessage>): List<Map<String, String>> =
-        messages
-            .filter { !it.isError && it.content.isNotBlank() }
-            .map { mapOf("role" to it.role, "content" to it.content) }
+    /** Falls back to a usable model when the saved selection vanished from the catalog. */
+    private fun resolveModelId(): String {
+        val models = _models.value
+        if (models.isEmpty()) return _selectedModelId.value
+        val selected = models.firstOrNull { it.id == _selectedModelId.value }
+        if (selected != null) return selected.id
+        val fallback = models.firstOrNull { it.id.startsWith("anthropic/") } ?: models.first()
+        setSelectedModel(fallback.id)
+        _error.value = "That model is no longer listed — switched to ${fallback.name}."
+        return fallback.id
+    }
+
+    private suspend fun buildTurns(messages: List<ChatMessage>): List<ChatTurn> =
+        withContext(Dispatchers.IO) {
+            messages
+                .filter { !it.isError && (it.content.isNotBlank() || it.attachments.isNotEmpty()) }
+                .map { message ->
+                    ChatTurn(
+                        role = message.role,
+                        content = message.content,
+                        imageDataUrls = message.attachments.mapNotNull {
+                            MediaStore.dataUrl(getApplication(), it)
+                        },
+                    )
+                }
+        }
 
     private fun startGeneration(
-        history: List<Map<String, String>>,
+        messages: List<ChatMessage>,
         modelId: String,
         assistantMsg: ChatMessage,
     ) {
         _generating.value = true
         generationId = assistantMsg.id
-        activeCall = OpenRouter.streamChat(
-            _apiKey.value,
-            modelId,
-            history,
-            object : OpenRouter.StreamCallback {
-                override fun onToken(token: String) {
-                    if (generationId != assistantMsg.id) return
-                    _messages.update { list ->
-                        list.map { if (it.id == assistantMsg.id) it.copy(content = it.content + token) else it }
-                    }
-                    syncActiveConversation()
-                }
+        activeCall = null
 
-                override fun onComplete() {
-                    if (generationId != assistantMsg.id) return
-                    finishGeneration(assistantMsg.id)
-                    val msg = _messages.value.firstOrNull { it.id == assistantMsg.id }
-                    if (msg != null && !msg.isError && msg.content.isBlank()) {
-                        markFailed(
-                            assistantMsg.id,
-                            "HTTP 200 · empty_response",
-                            "The model returned an empty response. It may be unavailable right now — try another model or retry.",
-                        )
-                    } else {
+        viewModelScope.launch {
+            val turns = try {
+                buildTurns(messages.dropLast(1))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                finishGeneration(assistantMsg.id)
+                markFailed(
+                    assistantMsg.id,
+                    "ATTACHMENT",
+                    e.message ?: "Couldn't read one of the attached images.",
+                )
+                return@launch
+            }
+            if (generationId != assistantMsg.id) return@launch
+
+            activeCall = OpenRouter.streamChat(
+                _apiKey.value,
+                modelId,
+                turns,
+                effort = _effort.value.name.lowercase(),
+                callback = object : OpenRouter.StreamCallback {
+                    override fun onToken(token: String) {
+                        if (generationId != assistantMsg.id) return
+                        _messages.update { list ->
+                            list.map {
+                                if (it.id == assistantMsg.id) it.copy(content = it.content + token) else it
+                            }
+                        }
                         syncActiveConversation()
-                        saveChats()
                     }
-                }
 
-                override fun onError(error: Exception) {
-                    if (generationId != assistantMsg.id) return
-                    finishGeneration(assistantMsg.id)
-                    val api = error as? OpenRouterException
-                    val code = api?.displayCode() ?: "NETWORK"
-                    val detail = api?.displayDetail()
-                        ?: error.message
-                        ?: "Check your connection and API key, then try again."
-                    markFailed(assistantMsg.id, code, detail)
-                    _error.value = "$code — $detail"
-                }
-            },
-        )
+                    override fun onComplete() {
+                        if (generationId != assistantMsg.id) return
+                        finishGeneration(assistantMsg.id)
+                        val msg = _messages.value.firstOrNull { it.id == assistantMsg.id }
+                        if (msg != null && !msg.isError && msg.content.isBlank()) {
+                            markFailed(
+                                assistantMsg.id,
+                                "HTTP 200 · empty_response",
+                                "The model returned an empty response. It may be unavailable right now — try another model or retry.",
+                            )
+                        } else {
+                            syncActiveConversation()
+                            saveChats()
+                        }
+                    }
+
+                    override fun onError(error: Exception) {
+                        if (generationId != assistantMsg.id) return
+                        finishGeneration(assistantMsg.id)
+                        val api = error as? OpenRouterException
+                        val code = api?.displayCode() ?: "NETWORK"
+                        val detail = api?.displayDetail()
+                            ?: error.message
+                            ?: "Check your connection and API key, then try again."
+                        markFailed(assistantMsg.id, code, detail)
+                        _error.value = "$code — $detail"
+                    }
+                },
+            )
+        }
     }
 
     private fun finishGeneration(id: String) {
@@ -337,6 +588,10 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
             val msg = _messages.value.firstOrNull { it.id == id }
             if (msg != null && msg.content.isBlank()) {
                 _messages.update { list -> list.filterNot { it.id == id } }
+            } else if (msg != null) {
+                _messages.update { list ->
+                    list.map { if (it.id == id) it.copy(stopped = true) else it }
+                }
             }
         }
         syncActiveConversation()
@@ -356,9 +611,10 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
                             else -> convo.title
                         }
                         convo.copy(
-                            title = newTitle.ifBlank { "New chat" },
+                            title = newTitle.ifBlank { "Image" },
                             messages = newList,
                             updatedAt = System.currentTimeMillis(),
+                            projectId = convo.projectId ?: _activeProjectId.value,
                         )
                     } else {
                         convo
@@ -374,7 +630,11 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         val convoId = _activeId.value ?: return
         _conversations.update { all ->
             all.map { convo ->
-                if (convo.id == convoId) convo.copy(messages = list, updatedAt = System.currentTimeMillis()) else convo
+                if (convo.id == convoId) {
+                    convo.copy(messages = list, updatedAt = System.currentTimeMillis())
+                } else {
+                    convo
+                }
             }
         }
     }
@@ -390,5 +650,6 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         const val PREFS_NAME = "claudeskin_prefs"
         const val PREF_API_KEY = "openrouter_api_key"
         const val PREF_MODEL = "openrouter_model"
+        const val PREF_EFFORT = "reasoning_effort"
     }
 }

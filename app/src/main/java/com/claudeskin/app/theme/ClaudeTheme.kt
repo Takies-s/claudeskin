@@ -21,6 +21,7 @@ val ClaudeMuted = Color(0xFF6F6B62)
 val ClaudeBubbleUser = Color(0xFFF0EEE6)
 val ClaudeSurfaceVariant = Color(0xFFF1EFE9)
 val ClaudeOutline = Color(0xFFE4E1D8)
+val ClaudePrimaryContainer = Color(0xFFF7E3DA)
 
 val ClaudeColorScheme: ColorScheme = lightColorScheme(
     primary = ClaudeOrange,

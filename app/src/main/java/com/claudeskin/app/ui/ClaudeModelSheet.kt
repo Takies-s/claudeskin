@@ -271,6 +271,12 @@ fun ModelSheetRow(
             Text(
                 text = buildString {
                     append(model.provider)
+                    model.contextLength?.takeIf { it > 0 }?.let {
+                        append(" · ")
+                        append(if (it >= 1_000_000) "${it / 1_000_000}M" else "${it / 1000}K")
+                        append(" ctx")
+                    }
+                    if (model.supportsImages) append(" · images")
                     if (model.isFree) append(" · Free")
                 },
                 style = MaterialTheme.typography.labelSmall,

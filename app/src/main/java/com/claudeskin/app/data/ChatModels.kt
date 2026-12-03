@@ -6,6 +6,15 @@ data class OpenRouterModel(
     val provider: String,
     val contextLength: Int? = null,
     val isFree: Boolean = false,
+    val supportsImages: Boolean = false,
+)
+
+/** An image copied into app-private storage; [path] is relative to filesDir. */
+data class Attachment(
+    val id: String,
+    val path: String,
+    val mime: String,
+    val name: String? = null,
 )
 
 data class ChatMessage(
@@ -18,6 +27,9 @@ data class ChatMessage(
     val errorCode: String? = null,
     /** Human-readable upstream message. */
     val errorDetail: String? = null,
+    val attachments: List<Attachment> = emptyList(),
+    /** True when the user stopped the response before the model finished. */
+    val stopped: Boolean = false,
 )
 
 data class Conversation(
@@ -25,4 +37,13 @@ data class Conversation(
     val title: String,
     val messages: List<ChatMessage>,
     val updatedAt: Long,
+    val projectId: String? = null,
+)
+
+data class Project(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
 )

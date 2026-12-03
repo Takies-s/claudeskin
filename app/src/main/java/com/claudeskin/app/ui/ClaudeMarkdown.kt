@@ -7,24 +7,33 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -34,6 +43,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.claudeskin.app.data.Markdown
+import com.claudeskin.app.data.MdBlock
+import com.claudeskin.app.data.MdSpan
 import com.claudeskin.app.theme.ClaudeDark
 import com.claudeskin.app.theme.ClaudeMuted
 import com.claudeskin.app.theme.ClaudeOrange
@@ -41,69 +53,155 @@ import com.claudeskin.app.theme.ClaudeOutline
 import com.claudeskin.app.theme.ClaudeSurfaceVariant
 import com.claudeskin.app.theme.assistantTextStyle
 
-private sealed interface MarkdownBlock {
-    data class Prose(val text: String) : MarkdownBlock
-    data class Code(val language: String?, val code: String) : MarkdownBlock
-}
-
-private fun parseBlocks(markdown: String): List<MarkdownBlock> {
-    val blocks = mutableListOf<MarkdownBlock>()
-    val prose = StringBuilder()
-    val code = StringBuilder()
-    var inCode = false
-    var language: String? = null
-
-    markdown.lines().forEach { line ->
-        val trimmed = line.trimStart()
-        if (!inCode && trimmed.startsWith("```")) {
-            if (prose.isNotBlank()) {
-                blocks.add(MarkdownBlock.Prose(prose.toString().trim()))
-            }
-            prose.clear()
-            inCode = true
-            language = trimmed.removePrefix("```").trim().ifBlank { null }
-        } else if (inCode && trimmed.startsWith("```")) {
-            blocks.add(MarkdownBlock.Code(language, code.toString().trimEnd()))
-            code.clear()
-            inCode = false
-            language = null
-        } else if (inCode) {
-            code.appendLine(line)
-        } else {
-            prose.appendLine(line)
-        }
-    }
-
-    if (inCode) {
-        blocks.add(MarkdownBlock.Code(language, code.toString().trimEnd()))
-    } else if (prose.isNotBlank()) {
-        blocks.add(MarkdownBlock.Prose(prose.toString().trim()))
-    }
-    return blocks
-}
-
-/**
- * Small subset of Markdown: bold, italics, inline code and links, plus fenced
- * code blocks rendered as Claude-style code cards.
- */
 @Composable
 fun MarkdownMessage(content: String, modifier: Modifier = Modifier) {
-    val blocks = remember(content) { parseBlocks(content) }
+    val blocks = remember(content) { Markdown.parse(content) }
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         blocks.forEach { block ->
             when (block) {
-                is MarkdownBlock.Prose -> {
-                    Text(
-                        text = markdownAnnotated(block.text),
-                        style = assistantTextStyle(),
-                        color = ClaudeDark,
-                    )
-                }
-                is MarkdownBlock.Code -> CodeCard(block.language, block.code)
+                is MdBlock.Paragraph -> Text(
+                    text = annotated(block.spans),
+                    style = assistantTextStyle(),
+                    color = ClaudeDark,
+                )
+
+                is MdBlock.Heading -> Text(
+                    text = annotated(block.spans),
+                    style = assistantTextStyle().copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = when (block.level) {
+                            1 -> 23.sp
+                            2 -> 21.sp
+                            else -> 18.5.sp
+                        },
+                        lineHeight = when (block.level) {
+                            1 -> 31.sp
+                            2 -> 29.sp
+                            else -> 27.sp
+                        },
+                    ),
+                    color = ClaudeDark,
+                )
+
+                is MdBlock.Bullet -> BulletBlock(block)
+
+                is MdBlock.Quote -> QuoteBlock(block)
+
+                is MdBlock.Code -> CodeCard(block.language, block.code)
+
+                is MdBlock.Table -> TableBlock(block)
+
+                MdBlock.Rule -> HorizontalDivider(
+                    color = ClaudeOutline,
+                    modifier = Modifier.padding(vertical = 2.dp),
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun BulletBlock(block: MdBlock.Bullet) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = (block.indent * 14).dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        block.items.forEachIndexed { index, item ->
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Text(
+                    text = if (block.ordered) "${block.start + index}." else "•",
+                    style = assistantTextStyle(),
+                    color = if (block.ordered) ClaudeMuted else ClaudeDark,
+                    modifier = Modifier
+                        .width(if (block.ordered) 26.dp else 18.dp)
+                        .padding(top = if (block.ordered) 0.dp else 0.dp),
+                )
+                Text(
+                    text = annotated(item),
+                    style = assistantTextStyle(),
+                    color = ClaudeDark,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuoteBlock(block: MdBlock.Quote) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(3.dp)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(2.dp))
+                .background(ClaudeOutline),
+        )
+        Spacer(modifier = Modifier.size(12.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            block.lines.forEach { line ->
+                Text(
+                    text = annotated(line),
+                    style = assistantTextStyle().copy(
+                        fontStyle = FontStyle.Italic,
+                        color = ClaudeMuted,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TableBlock(block: MdBlock.Table) {
+    val columns = maxOf(block.header.size, block.rows.maxOfOrNull { it.size } ?: 0)
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, ClaudeOutline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+    ) {
+        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+            TableRow(cells = block.header, columns = columns, header = true)
+            HorizontalDivider(color = ClaudeOutline)
+            block.rows.forEachIndexed { index, row ->
+                TableRow(cells = row, columns = columns, header = false)
+                if (index != block.rows.lastIndex) {
+                    HorizontalDivider(color = ClaudeOutline.copy(alpha = 0.6f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TableRow(cells: List<List<MdSpan>>, columns: Int, header: Boolean) {
+    Row(modifier = Modifier.fillMaxWidth()) {
+        repeat(columns) { index ->
+            Text(
+                text = annotated(cells.getOrNull(index).orEmpty()),
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = if (header) FontWeight.SemiBold else FontWeight.Normal,
+                ),
+                color = ClaudeDark,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+            )
         }
     }
 }
@@ -111,6 +209,7 @@ fun MarkdownMessage(content: String, modifier: Modifier = Modifier) {
 @Composable
 private fun CodeCard(language: String?, code: String) {
     val clipboard = LocalClipboardManager.current
+    var copied by remember(code) { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = ClaudeSurfaceVariant,
@@ -129,13 +228,14 @@ private fun CodeCard(language: String?, code: String) {
                 )
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
-                    text = "Copy",
+                    text = if (copied) "Copied" else "Copy",
                     style = MaterialTheme.typography.labelSmall,
                     color = ClaudeOrange,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable {
                             clipboard.setText(AnnotatedString(code))
+                            copied = true
                         }
                         .padding(horizontal = 8.dp, vertical = 2.dp),
                 )
@@ -161,132 +261,31 @@ private fun CodeCard(language: String?, code: String) {
     }
 }
 
-private val HeadingRegex = Regex("^(#{1,6})\\s+(.*)$")
-private val RuleRegex = Regex("^[-*_]{3,}$")
-
-private fun markdownAnnotated(text: String): AnnotatedString = buildAnnotatedString {
-    val lines = text.split('\n')
-    lines.forEachIndexed { index, rawLine ->
-        val isQuote = rawLine.trimStart().startsWith(">")
-        val line = if (isQuote) {
-            rawLine.trimStart().substringAfter(">").trim()
-        } else {
-            rawLine.trimEnd()
-        }
-        val heading = HeadingRegex.find(line)
-        val ordered = Regex("^(\\d{1,9})[.)]\\s+(.*)$").find(line.trim())
-        val orderedNum = ordered?.groupValues?.get(1).orEmpty()
-        val orderedText = ordered?.groupValues?.get(2).orEmpty()
-        when {
-            isQuote -> {
-                pushStyle(
-                    SpanStyle(
-                        fontStyle = FontStyle.Italic,
-                        color = ClaudeMuted,
-                    ),
-                )
-                appendInline(line)
-                pop()
-            }
-            RuleRegex.matches(line.trim()) -> Unit
-            heading != null -> {
-                val level = heading.groupValues[1].length
-                val size = when (level) {
-                    1 -> 22.sp
-                    2 -> 20.sp
-                    else -> 18.sp
-                }
-                pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold, fontSize = size))
-                append(heading.groupValues[2])
-                pop()
-            }
-            ordered != null -> {
-                append(orderedNum)
-                append(".  ")
-                appendInline(orderedText)
-            }
-            line.startsWith("- ") -> {
-                append("•  ")
-                appendInline(line.removePrefix("- "))
-            }
-            line.startsWith("* ") -> {
-                append("•  ")
-                appendInline(line.removePrefix("* "))
-            }
-            else -> appendInline(line)
-        }
-        if (index != lines.lastIndex) append('\n')
-    }
-}
-
-private fun AnnotatedString.Builder.appendInline(text: String) {
-    var i = 0
-    while (i < text.length) {
-        when {
-            text.startsWith("**", i) -> {
-                val end = text.indexOf("**", i + 2)
-                if (end > i + 2) {
-                    pushStyle(SpanStyle(fontWeight = FontWeight.SemiBold))
-                    append(text.substring(i + 2, end))
-                    pop()
-                    i = end + 2
-                } else {
-                    append("**")
-                    i += 2
-                }
-            }
-            text[i] == '`' -> {
-                val end = text.indexOf('`', i + 1)
-                if (end > i + 1) {
-                    pushStyle(
-                        SpanStyle(
-                            fontFamily = FontFamily.Monospace,
-                            background = Color(0xFFEDEBE4),
-                        ),
+fun annotated(spans: List<MdSpan>): AnnotatedString = buildAnnotatedString {
+    spans.forEach { span ->
+        val start = length
+        pushStyle(
+            SpanStyle(
+                fontWeight = if (span.bold) FontWeight.SemiBold else null,
+                fontStyle = if (span.italic) FontStyle.Italic else null,
+                fontFamily = if (span.code) FontFamily.Monospace else null,
+                fontSize = if (span.code) 15.5.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
+                background = if (span.code) Color(0xFFEDEBE4) else Color.Unspecified,
+                textDecoration = when {
+                    span.strike && span.link != null -> TextDecoration.combine(
+                        listOf(TextDecoration.LineThrough, TextDecoration.Underline),
                     )
-                    append(text.substring(i + 1, end))
-                    pop()
-                    i = end + 1
-                } else {
-                    append('`')
-                    i++
-                }
-            }
-            text.startsWith("*", i) -> {
-                val end = text.indexOf('*', i + 1)
-                if (end > i + 1) {
-                    pushStyle(SpanStyle(fontStyle = FontStyle.Italic))
-                    append(text.substring(i + 1, end))
-                    pop()
-                    i = end + 1
-                } else {
-                    append('*')
-                    i++
-                }
-            }
-            text.startsWith("[", i) -> {
-                val close = text.indexOf(']', i + 1)
-                val openUrl = if (close > 0) text.indexOf('(', close + 1) else -1
-                val closeUrl = if (openUrl > 0) text.indexOf(')', openUrl + 1) else -1
-                if (close > i + 1 && openUrl == close + 1 && closeUrl > openUrl + 1) {
-                    pushStyle(
-                        SpanStyle(
-                            color = ClaudeOrange,
-                            textDecoration = TextDecoration.Underline,
-                        ),
-                    )
-                    append(text.substring(i + 1, close))
-                    pop()
-                    i = closeUrl + 1
-                } else {
-                    append('[')
-                    i++
-                }
-            }
-            else -> {
-                append(text[i])
-                i++
-            }
+                    span.strike -> TextDecoration.LineThrough
+                    span.link != null -> TextDecoration.Underline
+                    else -> null
+                },
+                color = if (span.link != null) ClaudeOrange else Color.Unspecified,
+            ),
+        )
+        append(span.text)
+        pop()
+        if (span.link != null) {
+            addLink(LinkAnnotation.Url(span.link), start, length)
         }
     }
 }

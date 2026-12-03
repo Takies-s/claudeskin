@@ -1,0 +1,375 @@
+package com.claudeskin.app.screenshots
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithText
+import com.claudeskin.app.data.ChatMessage
+import com.claudeskin.app.data.Conversation
+import com.claudeskin.app.data.OpenRouterModel
+import com.claudeskin.app.data.Project
+import com.claudeskin.app.theme.ClaudeTheme
+import com.claudeskin.app.ui.ClaudeArtifactsScreen
+import com.claudeskin.app.ui.ClaudeCodeScreen
+import com.claudeskin.app.ui.RecentSheetContent
+import com.claudeskin.app.ui.ClaudeTabBar
+import com.claudeskin.app.ui.Effort
+import com.claudeskin.app.ui.EffortSheetContent
+import com.claudeskin.app.ui.PlusSheetContent
+import com.claudeskin.app.ui.RecentRow
+import com.claudeskin.app.ui.Tab
+import com.claudeskin.app.ui.ClaudeChatScreen
+import com.claudeskin.app.ui.ClaudeDrawer
+import com.claudeskin.app.ui.ClaudeProjectsScreen
+import com.claudeskin.app.ui.ClaudeSettingsScreen
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
+class ScreenShotsTest {
+
+    @get:Rule
+    val rule = createAndroidComposeRule<ComponentActivity>()
+
+    private val model = OpenRouterModel(
+        id = "anthropic/claude-sonnet-5.5",
+        name = "Anthropic: Claude Sonnet 5.5",
+        provider = "Anthropic",
+        contextLength = 200_000,
+        supportsImages = true,
+    )
+
+    private fun shot(name: String) {
+        rule.waitForIdle()
+        val view = rule.activity.window.decorView
+        val bitmap = Bitmap.createBitmap(
+            view.width.coerceAtLeast(1),
+            view.height.coerceAtLeast(1),
+            Bitmap.Config.ARGB_8888,
+        )
+        rule.runOnUiThread { view.draw(Canvas(bitmap)) }
+        val dir = File("build/screenshots").apply { mkdirs() }
+        File(dir, "$name.png").outputStream().use {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    private val sampleMarkdown = """
+        Here's how the parser behaves now. It keeps **bold**, *italics*, `inline code`,
+        and [links](https://example.com) intact while streaming.
+
+        ## What changed
+
+        1. Smart scrolling — the list only follows when you're at the bottom.
+        2. Real attachments — images are downscaled before upload.
+
+        > Quotes render with a rule on the left instead of italics soup.
+
+        | Feature | State |
+        | --- | --- |
+        | Tables | Working |
+        | Artifacts | Working |
+
+        ```kotlin
+        fun greet(name: String): String {
+            return "Hello, ${'$'}name"
+        }
+        ```
+    """.trimIndent()
+
+    private val conversations = listOf(
+        Conversation(
+            id = "c1",
+            title = "Rewrite the onboarding copy",
+            updatedAt = System.currentTimeMillis() - 60_000,
+            messages = listOf(
+                ChatMessage("m1", "user", "Can you tighten this onboarding copy?", modelId = model.id),
+                ChatMessage("m2", "assistant", sampleMarkdown, modelId = model.id),
+            ),
+        ),
+        Conversation(
+            id = "c2",
+            title = "Kotlin coroutine question",
+            updatedAt = System.currentTimeMillis() - 3_600_000,
+            messages = listOf(ChatMessage("m3", "user", "How do flows work?", modelId = model.id)),
+        ),
+    )
+
+    private fun chatScreen(withBar: Boolean = false) {
+        rule.setContent {
+            ClaudeTheme {
+                androidx.compose.foundation.layout.Column(
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    androidx.compose.foundation.layout.Box(
+                        modifier = Modifier.weight(1f),
+                    ) {
+                ClaudeChatScreen(
+                    messages = conversations[0].messages,
+                    generating = false,
+                    input = "",
+                    pendingAttachments = emptyList(),
+                    onInputChange = {},
+                    onSend = {},
+                    onStop = {},
+                    onRetry = {},
+                    selectedModel = model,
+                    onModelClick = {},
+                    needsApiKey = false,
+                    onOpenSettings = {},
+                    onNotice = {},
+                    onOpenPlus = {},
+                    onRemoveAttachment = {},
+                    onModelLongPress = {},
+                )
+                    }
+                    if (withBar) {
+                        ClaudeTabBar(selected = Tab.Chat, onSelect = {}, onLongPress = {})
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun chatWithMarkdown() {
+        chatScreen(withBar = true)
+        shot("chat-markdown")
+    }
+
+    @Test
+    fun chatEmpty() {
+        rule.setContent {
+            ClaudeTheme {
+                ClaudeChatScreen(
+                    messages = emptyList(),
+                    generating = false,
+                    input = "",
+                    pendingAttachments = emptyList(),
+                    onInputChange = {},
+                    onSend = {},
+                    onStop = {},
+                    onRetry = {},
+                    selectedModel = model,
+                    onModelClick = {},
+                    needsApiKey = false,
+                    onOpenSettings = {},
+                    onNotice = {},
+                    onOpenPlus = {},
+                    onRemoveAttachment = {},
+                )
+            }
+        }
+        shot("chat-empty")
+    }
+
+    @Test
+    fun drawer() {
+        rule.setContent {
+            ClaudeTheme {
+                ClaudeDrawer(
+                    open = true,
+                    conversations = conversations,
+                    projects = listOf(Project("p1", "Onboarding revamp")),
+                    activeId = "c1",
+                    onNewChat = {},
+                    onSelectChat = {},
+                    onClose = {},
+                    onOpenSettings = {},
+                    onOpenProjects = {},
+                    onOpenCode = {},
+                    onOpenArtifacts = {},
+                    onRenameChat = { _, _ -> },
+                    onDeleteChat = {},
+                    onUnavailable = {},
+                )
+            }
+        }
+        shot("drawer")
+    }
+
+    @Test
+    fun projects() {
+        rule.setContent {
+            ClaudeTheme {
+                ClaudeProjectsScreen(
+                    projects = listOf(
+                        Project("p1", "Onboarding revamp", updatedAt = System.currentTimeMillis()),
+                        Project("p2", "Wedding site", updatedAt = System.currentTimeMillis() - 86_400_000),
+                    ),
+                    conversations = conversations,
+                    onBack = {},
+                    onCreate = {},
+                    onOpen = {},
+                    onRename = { _, _ -> },
+                    onDelete = {},
+                )
+            }
+        }
+        shot("projects")
+    }
+
+    @Test
+    fun artifacts() {
+        rule.setContent {
+            ClaudeTheme {
+                ClaudeArtifactsScreen(
+                    conversations = conversations,
+                    onBack = {},
+                    onOpenConversation = {},
+                )
+            }
+        }
+        shot("artifacts")
+    }
+
+    @Test
+    fun settings() {
+        rule.setContent {
+            ClaudeTheme {
+                ClaudeSettingsScreen(
+                    apiKey = "sk-or-v1-abcdef0123456789",
+                    onApiKeyChange = {},
+                    models = listOf(model),
+                    selectedModelId = model.id,
+                    onRefreshModels = {},
+                    onOpenModelPicker = {},
+                    onBack = {},
+                )
+            }
+        }
+        shot("settings")
+    }
+
+    @Test
+    fun codeTab() {
+        rule.setContent {
+            ClaudeTheme {
+                ClaudeCodeScreen(
+                    conversations = conversations,
+                    onOpenChat = {},
+                    onStartCodingChat = {},
+                )
+            }
+        }
+        shot("code-tab")
+    }
+
+    @Test
+    fun plusSheet() {
+        rule.setContent {
+            ClaudeTheme {
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(com.claudeskin.app.theme.ClaudeCream),
+                    contentAlignment = androidx.compose.ui.Alignment.BottomCenter,
+                ) {
+                    PlusSheetContent(
+                        onCamera = {},
+                        onPhotos = {},
+                        onFiles = {},
+                        onProjects = {},
+                        onModel = {},
+                        onUnavailable = {},
+                    )
+                }
+            }
+        }
+        shot("plus-sheet")
+    }
+
+    @Test
+    fun effortSheet() {
+        rule.setContent {
+            ClaudeTheme {
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(com.claudeskin.app.theme.ClaudeCream),
+                    contentAlignment = androidx.compose.ui.Alignment.BottomCenter,
+                ) {
+                    EffortSheetContent(effort = Effort.Medium, onSelect = {})
+                }
+            }
+        }
+        shot("effort-sheet")
+    }
+
+    @Test
+    fun recentSheet() {
+        rule.setContent {
+            ClaudeTheme {
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(com.claudeskin.app.theme.ClaudeCream),
+                    contentAlignment = androidx.compose.ui.Alignment.BottomCenter,
+                ) {
+                    RecentSheetContent(
+                        tab = Tab.Projects,
+                        rows = listOf(
+                            RecentRow("p1", "Onboarding revamp", "2h"),
+                            RecentRow("p2", "Wedding site", "1d"),
+                        ),
+                        onOpen = {},
+                    )
+                }
+            }
+        }
+        shot("recent-sheet")
+    }
+
+    @Test
+    fun tabBarProjects() {
+        rule.setContent {
+            ClaudeTheme {
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(com.claudeskin.app.theme.ClaudeCream),
+                    contentAlignment = androidx.compose.ui.Alignment.BottomCenter,
+                ) {
+                    ClaudeTabBar(selected = Tab.Projects, onSelect = {}, onLongPress = {})
+                }
+            }
+        }
+        shot("tab-bar")
+    }
+
+    @Test
+    fun layoutBoundsAreSane() {
+        chatScreen(withBar = true)
+        rule.waitForIdle()
+        val root = rule.onRoot().fetchSemanticsNode().size
+        val tabs = Tab.entries.map { tab ->
+            val node = rule.onNodeWithContentDescription(tab.label).fetchSemanticsNode()
+            val b = node.boundsInRoot
+            println(
+                "TAB ${tab.label} bounds=${b.left.toInt()},${b.top.toInt()}," +
+                    "${b.right.toInt()},${b.bottom.toInt()} root=${root.width}x${root.height}",
+            )
+            b
+        }
+        tabs.forEach { b ->
+            check(b.left >= 0f && b.right <= root.width) { "tab overflows horizontally: $b" }
+            check(b.bottom <= root.height) { "tab overflows vertically: $b" }
+        }
+        val composer = rule.onNodeWithText("Chat with Claude").fetchSemanticsNode().boundsInRoot
+        println("COMPOSER ${composer.left.toInt()},${composer.top.toInt()},${composer.right.toInt()},${composer.bottom.toInt()}")
+        check(composer.bottom <= tabs.first().top) { "composer overlaps the tab bar" }
+    }
+}

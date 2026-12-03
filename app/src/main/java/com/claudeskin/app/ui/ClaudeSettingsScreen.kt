@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -27,20 +30,28 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.claudeskin.app.data.OpenRouterModel
 import com.claudeskin.app.theme.ClaudeCream
 import com.claudeskin.app.theme.ClaudeDark
 import com.claudeskin.app.theme.ClaudeMuted
-import com.claudeskin.app.theme.ClaudeOutline
 import com.claudeskin.app.theme.ClaudeOrange
+import com.claudeskin.app.theme.ClaudeOutline
 import com.claudeskin.app.theme.ClaudeSurfaceVariant
 
 @Composable
@@ -54,6 +65,20 @@ fun ClaudeSettingsScreen(
     onBack: () -> Unit,
 ) {
     val selectedModel = models.firstOrNull { it.id == selectedModelId }
+    var draft by remember { mutableStateOf(apiKey) }
+    var revealed by remember { mutableStateOf(false) }
+    var savedAt by remember { mutableLongStateOf(0L) }
+
+    LaunchedEffect(apiKey) {
+        if (apiKey != draft) draft = apiKey
+    }
+
+    fun save() {
+        if (draft.trim() != apiKey) {
+            onApiKeyChange(draft.trim())
+            savedAt = System.currentTimeMillis()
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -112,8 +137,8 @@ fun ClaudeSettingsScreen(
         )
 
         TextField(
-            value = apiKey,
-            onValueChange = onApiKeyChange,
+            value = draft,
+            onValueChange = { draft = it },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             shape = RoundedCornerShape(16.dp),
@@ -134,6 +159,28 @@ fun ClaudeSettingsScreen(
                 keyboardType = KeyboardType.Password,
                 imeAction = ImeAction.Done,
             ),
+            keyboardActions = KeyboardActions(onDone = { save() }),
+            visualTransformation = if (revealed) {
+                VisualTransformation.None
+            } else {
+                PasswordVisualTransformation()
+            },
+            trailingIcon = {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable { revealed = !revealed },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (revealed) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                        contentDescription = if (revealed) "Hide key" else "Show key",
+                        tint = ClaudeMuted,
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            },
             textStyle = MaterialTheme.typography.bodyLarge,
             placeholder = {
                 Text(
@@ -145,11 +192,31 @@ fun ClaudeSettingsScreen(
             label = { Text(text = "API key") },
         )
         Spacer(modifier = Modifier.size(8.dp))
-        Text(
-            text = "Create a key at openrouter.ai/keys",
-            style = MaterialTheme.typography.labelSmall,
-            color = ClaudeMuted,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "Create a key at openrouter.ai/keys",
+                style = MaterialTheme.typography.labelSmall,
+                color = ClaudeMuted,
+                modifier = Modifier.weight(1f),
+            )
+            if (draft.trim() != apiKey) {
+                Text(
+                    text = "Save key",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ClaudeOrange,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { save() }
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                )
+            } else if (savedAt > 0) {
+                Text(
+                    text = "Saved",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ClaudeMuted,
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.size(12.dp))
 
@@ -165,7 +232,7 @@ fun ClaudeSettingsScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (apiKey.isBlank()) "Paste a key first" else "Load models",
+                    text = if (apiKey.isBlank()) "Save a key first" else "Reload models",
                     style = MaterialTheme.typography.labelLarge,
                     color = if (apiKey.isBlank()) ClaudeMuted else Color.White,
                 )
@@ -210,7 +277,11 @@ fun ClaudeSettingsScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "Search all ${models.size.coerceAtLeast(0)} OpenRouter models",
+                        text = if (models.isEmpty()) {
+                            "No catalog loaded"
+                        } else {
+                            "Search all ${models.size} OpenRouter models"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = ClaudeMuted,
                     )
@@ -232,13 +303,13 @@ fun ClaudeSettingsScreen(
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Skin only",
+                    text = "About this build",
                     style = MaterialTheme.typography.labelLarge,
                     color = ClaudeDark,
                 )
                 Spacer(modifier = Modifier.size(4.dp))
                 Text(
-                    text = "Chats, drawer, model picker and the composer are rebuilt in Compose. Projects, Code, Artifacts, Dispatch, Cowork, voice mode and attachments are visual-only.",
+                    text = "ClaudeSkin 1.3 — a Compose rebuild of Claude's mobile skin. Chats, images, voice input, projects and artifacts live on this device; replies stream from the OpenRouter model you choose.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = ClaudeMuted,
                 )

@@ -1,15 +1,26 @@
 package com.claudeskin.app.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +35,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -33,7 +45,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
@@ -44,15 +58,22 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -60,15 +81,24 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.core.content.ContextCompat
+import com.claudeskin.app.data.Attachment
 import com.claudeskin.app.data.ChatMessage
+import com.claudeskin.app.data.MediaStore
 import com.claudeskin.app.data.OpenRouterModel
 import com.claudeskin.app.theme.ClaudeBubbleUser
 import com.claudeskin.app.theme.ClaudeCream
 import com.claudeskin.app.theme.ClaudeDark
 import com.claudeskin.app.theme.ClaudeMuted
 import com.claudeskin.app.theme.ClaudeOrange
+import com.claudeskin.app.theme.ClaudeOutline
 import com.claudeskin.app.theme.ClaudeSurfaceVariant
 import com.claudeskin.app.theme.assistantTextStyle
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val ChatHorizontalPadding = 16.dp
 
@@ -77,6 +107,7 @@ fun ClaudeChatScreen(
     messages: List<ChatMessage>,
     generating: Boolean,
     input: String,
+    pendingAttachments: List<Attachment>,
     onInputChange: (String) -> Unit,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
@@ -86,98 +117,209 @@ fun ClaudeChatScreen(
     needsApiKey: Boolean,
     onOpenSettings: () -> Unit,
     onNotice: (String) -> Unit,
+    onOpenPlus: () -> Unit,
+    onRemoveAttachment: (String) -> Unit,
+    onModelLongPress: () -> Unit = {},
 ) {
+    val context = LocalContext.current
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
 
-    LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length) {
-        if (messages.isNotEmpty()) {
-            val lastIndex = messages.lastIndex
-            if (generating) {
-                // A large offset parks the list at the true bottom of a long,
-                // still-growing reply instead of its top edge.
-                listState.scrollToItem(lastIndex, scrollOffset = 100_000)
-            } else {
-                listState.animateScrollToItem(lastIndex, scrollOffset = 100_000)
-            }
+    var voiceOpen by remember { mutableStateOf(false) }
+    var showImage by remember { mutableStateOf<Attachment?>(null) }
+
+    val micPermission = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) voiceOpen = true
+        else onNotice("Microphone access is needed for voice input.")
+    }
+
+    fun startVoice() {
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) voiceOpen = true else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    // Follow new tokens only while the reader is parked at the bottom.
+    var follow by remember { mutableStateOf(true) }
+    val atBottom by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf true
+            last.index >= info.totalItemsCount - 1 &&
+                last.offset + last.size <= info.viewportEndOffset + 160
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ClaudeCream)
-            .imePadding(),
-    ) {
-        if (messages.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                ClaudeEmptyState(
-                    needsApiKey = needsApiKey,
-                    onOpenSettings = onOpenSettings,
-                )
-            }
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = PaddingValues(
-                    start = ChatHorizontalPadding,
-                    end = ChatHorizontalPadding,
-                    top = 8.dp,
-                    bottom = 12.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
-                items(messages, key = { it.id }) { message ->
-                    val isLast = message.id == messages.lastOrNull()?.id
-                    val pending = message.role == "assistant" &&
-                        message.content.isBlank() &&
-                        !message.isError &&
-                        generating &&
-                        isLast
-                    when {
-                        pending -> TypingIndicator()
-                        message.role == "assistant" && message.content.isBlank() && !message.isError -> Unit
-                        else -> MessageBubble(
-                            message = message,
-                            streaming = generating && isLast && message.role == "assistant",
-                            onRetry = onRetry,
-                            onChooseModel = onModelClick,
-                        )
+    LaunchedEffect(messages.size) {
+        if (messages.isEmpty()) return@LaunchedEffect
+        // A new prompt always wins, but a reader who scrolled up to re-read an
+        // answer isn't yanked away while the reply streams in.
+        val sentByMe = messages.lastOrNull()?.role == "user"
+        if (sentByMe || follow || atBottom) {
+            follow = true
+            listState.animateScrollToItem(messages.lastIndex, scrollOffset = 100_000)
+        }
+    }
+
+    LaunchedEffect(messages.lastOrNull()?.id, messages.lastOrNull()?.content?.length, follow, atBottom) {
+        if (!generating) return@LaunchedEffect
+        val last = messages.lastOrNull() ?: return@LaunchedEffect
+        if (last.role != "assistant") return@LaunchedEffect
+        if (follow || atBottom) {
+            listState.scrollToItem(messages.lastIndex, scrollOffset = 100_000)
+        }
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(ClaudeCream)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .imePadding(),
+        ) {
+            if (messages.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ClaudeEmptyState(
+                        needsApiKey = needsApiKey,
+                        hasModel = selectedModel != null,
+                        onOpenSettings = onOpenSettings,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(
+                        start = ChatHorizontalPadding,
+                        end = ChatHorizontalPadding,
+                        top = 8.dp,
+                        bottom = 12.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    items(messages, key = { it.id }) { message ->
+                        val isLast = message.id == messages.lastOrNull()?.id
+                        val pending = message.role == "assistant" &&
+                            message.content.isBlank() &&
+                            !message.isError &&
+                            generating &&
+                            isLast
+                        Box(
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = ClaudeMotion.effects(),
+                                placementSpec = ClaudeMotion.spatial(),
+                                fadeOutSpec = ClaudeMotion.fastEffects(),
+                            ),
+                        ) {
+                            when {
+                                pending -> TypingIndicator()
+                                message.role == "assistant" && message.content.isBlank() && !message.isError -> Unit
+                                else -> MessageBubble(
+                                    message = message,
+                                    streaming = generating && isLast && message.role == "assistant",
+                                    onRetry = onRetry,
+                                    onChooseModel = onModelClick,
+                                    onImageClick = { showImage = it },
+                                )
+                            }
+                        }
                     }
                 }
             }
+
+            AnimatedVisibility(
+                visible = !atBottom && messages.isNotEmpty(),
+                enter = fadeIn(tween(120)),
+                exit = fadeOut(tween(120)),
+            ) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.White,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable {
+                                follow = true
+                                scope.launch {
+                                    listState.animateScrollToItem(messages.lastIndex, scrollOffset = 100_000)
+                                }
+                            },
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ArrowDownward,
+                                contentDescription = null,
+                                tint = ClaudeDark,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.size(6.dp))
+                            Text(
+                                text = "Jump to latest",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = ClaudeDark,
+                            )
+                        }
+                    }
+                }
+            }
+
+            ClaudeComposer(
+                value = input,
+                onValueChange = onInputChange,
+                generating = generating,
+                attachments = pendingAttachments,
+                onSend = onSend,
+                onStop = onStop,
+                selectedModel = selectedModel,
+                onModelClick = onModelClick,
+                onAddClick = onOpenPlus,
+                onModelLongPress = onModelLongPress,
+                onRemoveAttachment = onRemoveAttachment,
+                onMicClick = { startVoice() },
+            )
+
+            Text(
+                text = "Claude can make mistakes. Please double-check responses.",
+                style = MaterialTheme.typography.labelSmall,
+                color = ClaudeMuted,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 8.dp),
+            )
         }
+    }
 
-        ClaudeComposer(
-            value = input,
-            onValueChange = onInputChange,
-            generating = generating,
-            onSend = onSend,
-            onStop = onStop,
-            selectedModel = selectedModel,
-            onModelClick = onModelClick,
-            onAddClick = { onNotice("Attachments aren't included in this skin build.") },
-            onMicClick = { onNotice("Voice mode isn't included in this skin build.") },
+    if (voiceOpen) {
+        ClaudeVoiceSheet(
+            onDismiss = { voiceOpen = false },
+            onUseText = { text ->
+                voiceOpen = false
+                val merged = if (input.isBlank()) text else "$input $text"
+                onInputChange(merged)
+            },
         )
+    }
 
-        Text(
-            text = "Claude can make mistakes. Please double-check responses.",
-            style = MaterialTheme.typography.labelSmall,
-            color = ClaudeMuted,
-            fontSize = 11.sp,
-            lineHeight = 15.sp,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 8.dp),
+    showImage?.let { attachment ->
+        ImageViewerDialog(
+            attachment = attachment,
+            onDismiss = { showImage = null },
         )
     }
 }
@@ -188,6 +330,7 @@ fun MessageBubble(
     streaming: Boolean = false,
     onRetry: (String) -> Unit = {},
     onChooseModel: () -> Unit = {},
+    onImageClick: (Attachment) -> Unit = {},
 ) {
     if (message.role == "user") {
         Column(
@@ -201,14 +344,28 @@ fun MessageBubble(
                         color = ClaudeBubbleUser,
                         shape = RoundedCornerShape(26.dp),
                     )
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(
+                        horizontal = if (message.content.isBlank()) 6.dp else 16.dp,
+                        vertical = if (message.content.isBlank()) 6.dp else 12.dp,
+                    ),
             ) {
-                Text(
-                    text = message.content,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = ClaudeDark,
-                    textAlign = TextAlign.Start,
-                )
+                Column(horizontalAlignment = Alignment.End) {
+                    if (message.attachments.isNotEmpty()) {
+                        UserImageGrid(
+                            attachments = message.attachments,
+                            onClick = onImageClick,
+                        )
+                    }
+                    if (message.content.isNotBlank()) {
+                        if (message.attachments.isNotEmpty()) Spacer(modifier = Modifier.size(8.dp))
+                        Text(
+                            text = message.content,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = ClaudeDark,
+                            textAlign = TextAlign.Start,
+                        )
+                    }
+                }
             }
         }
     } else {
@@ -231,6 +388,108 @@ fun MessageBubble(
                     message = message,
                     onRetry = onRetry,
                     onChooseModel = onChooseModel,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UserImageGrid(
+    attachments: List<Attachment>,
+    onClick: (Attachment) -> Unit,
+) {
+    val visible = attachments.take(4)
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = Alignment.End,
+    ) {
+        visible.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                row.forEach { attachment ->
+                    AttachmentThumbnail(
+                        attachment = attachment,
+                        size = if (visible.size == 1) 220.dp else 132.dp,
+                        onClick = { onClick(attachment) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AttachmentThumbnail(
+    attachment: Attachment,
+    size: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    val context = LocalContext.current
+    var bitmap by remember(attachment.id) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(attachment.id) {
+        bitmap = withContext(Dispatchers.IO) {
+            val file = MediaStore.file(context, attachment)
+            if (!file.exists()) return@withContext null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= 512 || bounds.outHeight / (sample * 2) >= 512) {
+                sample *= 2
+            }
+            BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+        }
+    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(18.dp))
+            .background(ClaudeSurfaceVariant)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        bitmap?.let {
+            Image(
+                bitmap = it.asImageBitmap(),
+                contentDescription = "Attached image",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ImageViewerDialog(attachment: Attachment, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color.Black)
+                .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center,
+        ) {
+            AttachmentThumbnail(
+                attachment = attachment,
+                size = 420.dp,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Close",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
@@ -285,7 +544,6 @@ fun TypingIndicator() {
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 750, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse,
-            initialStartOffset = StartOffset(0),
         ),
         label = "thinkingPulse",
     )
@@ -419,6 +677,7 @@ private fun greeting(): String {
 @Composable
 fun ClaudeEmptyState(
     needsApiKey: Boolean,
+    hasModel: Boolean,
     onOpenSettings: () -> Unit,
 ) {
     val compact = LocalConfiguration.current.screenWidthDp < 360
@@ -442,7 +701,7 @@ fun ClaudeEmptyState(
             ),
             textAlign = TextAlign.Center,
         )
-        if (needsApiKey) {
+        if (needsApiKey || !hasModel) {
             Spacer(modifier = Modifier.size(22.dp))
             Surface(
                 shape = CircleShape,
@@ -450,7 +709,7 @@ fun ClaudeEmptyState(
                 modifier = Modifier.clip(CircleShape).clickable(onClick = onOpenSettings),
             ) {
                 Text(
-                    text = "Connect OpenRouter",
+                    text = if (needsApiKey) "Connect OpenRouter" else "Choose a model",
                     style = MaterialTheme.typography.labelLarge,
                     color = ClaudeDark,
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
@@ -460,19 +719,23 @@ fun ClaudeEmptyState(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun ClaudeComposer(
     value: String,
     onValueChange: (String) -> Unit,
     generating: Boolean,
+    attachments: List<Attachment>,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
     selectedModel: OpenRouterModel?,
     onModelClick: () -> Unit,
     onAddClick: () -> Unit,
+    onRemoveAttachment: (String) -> Unit,
     onMicClick: () -> Unit,
+    onModelLongPress: () -> Unit = {},
 ) {
-    val canSend = value.trim().isNotEmpty() && !generating
+    val canSend = (value.trim().isNotEmpty() || attachments.isNotEmpty()) && !generating
     val compact = LocalConfiguration.current.screenWidthDp < 360
     val controlSize = if (compact) 38.dp else 42.dp
     val sendSize = if (compact) 42.dp else 46.dp
@@ -492,6 +755,41 @@ fun ClaudeComposer(
                 .fillMaxWidth()
                 .padding(start = 16.dp, end = 10.dp, top = 10.dp, bottom = 8.dp),
         ) {
+            if (attachments.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    attachments.forEach { attachment ->
+                        Box {
+                            AttachmentThumbnail(
+                                attachment = attachment,
+                                size = 56.dp,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(3.dp)
+                                    .size(18.dp)
+                                    .clip(CircleShape)
+                                    .background(ClaudeDark.copy(alpha = 0.72f))
+                                    .clickable { onRemoveAttachment(attachment.id) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Remove image",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
@@ -505,7 +803,7 @@ fun ClaudeComposer(
                     Box {
                         if (value.isEmpty()) {
                             Text(
-                                text = "Chat with Claude",
+                                text = if (attachments.isEmpty()) "Chat with Claude" else "Add a message",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = ClaudeMuted,
                             )
@@ -535,7 +833,7 @@ fun ClaudeComposer(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Add,
-                            contentDescription = "Add content",
+                            contentDescription = "Attach image",
                             tint = ClaudeDark,
                             modifier = Modifier.size(if (compact) 19.dp else 21.dp),
                         )
@@ -551,7 +849,10 @@ fun ClaudeComposer(
                         .height(controlSize)
                         .widthIn(max = modelMaxWidth)
                         .clip(CircleShape)
-                        .clickable(onClick = onModelClick),
+                        .combinedClickable(
+                            onClick = onModelClick,
+                            onLongClick = onModelLongPress,
+                        ),
                 ) {
                     Box(
                         modifier = Modifier

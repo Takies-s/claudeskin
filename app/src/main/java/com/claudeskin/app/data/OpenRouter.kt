@@ -50,6 +50,13 @@ class OpenRouterException(
     }
 }
 
+/** One turn sent upstream, optionally carrying image data URLs. */
+data class ChatTurn(
+    val role: String,
+    val content: String,
+    val imageDataUrls: List<String> = emptyList(),
+)
+
 object OpenRouter {
     const val BASE_URL = "https://openrouter.ai/api/v1"
     const val DEFAULT_MODEL = "anthropic/claude-sonnet-5.5"
@@ -107,25 +114,54 @@ object OpenRouter {
         return OpenRouterException(httpCode, code, provider, message)
     }
 
-    fun streamChat(
-        apiKey: String,
+    /** Builds the OpenAI-compatible request body; images become content parts. */
+    internal fun buildBody(
         model: String,
-        messages: List<Map<String, String>>,
-        callback: StreamCallback,
-    ): Call {
-        val body = JSONObject().apply {
+        turns: List<ChatTurn>,
+        stream: Boolean,
+        effort: String? = null,
+    ): JSONObject =
+        JSONObject().apply {
             put("model", model)
-            put("stream", true)
+            put("stream", stream)
+            if (!effort.isNullOrBlank()) {
+                put("reasoning", JSONObject().put("effort", effort))
+            }
             put("messages", JSONArray().apply {
-                messages.forEach { m ->
+                turns.forEach { turn ->
                     put(JSONObject().apply {
-                        put("role", m["role"] ?: "user")
-                        put("content", m["content"] ?: "")
+                        put("role", turn.role)
+                        if (turn.imageDataUrls.isEmpty()) {
+                            put("content", turn.content)
+                        } else {
+                            put("content", JSONArray().apply {
+                                if (turn.content.isNotBlank()) {
+                                    put(JSONObject().apply {
+                                        put("type", "text")
+                                        put("text", turn.content)
+                                    })
+                                }
+                                turn.imageDataUrls.forEach { url ->
+                                    put(JSONObject().apply {
+                                        put("type", "image_url")
+                                        put("image_url", JSONObject().put("url", url))
+                                    })
+                                }
+                            })
+                        }
                     })
                 }
             })
         }
-        val bodyString = body.toString()
+
+    fun streamChat(
+        apiKey: String,
+        model: String,
+        turns: List<ChatTurn>,
+        callback: StreamCallback,
+        effort: String? = null,
+    ): Call {
+        val bodyString = buildBody(model, turns, stream = true, effort = effort).toString()
 
         val request = Request.Builder()
             .url(BASE_URL + "/chat/completions")
@@ -259,7 +295,13 @@ object OpenRouter {
                                 val m = data.getJSONObject(i)
                                 val id = m.optString("id")
                                 if (id.isBlank() || id.endsWith(":batch")) continue
-                                val outputModalities = m.optJSONObject("architecture")?.optJSONArray("output_modalities")
+                                val architecture = m.optJSONObject("architecture")
+                                val inputModalities = architecture?.optJSONArray("input_modalities")
+                                val acceptsImages = inputModalities != null &&
+                                    (0 until inputModalities.length()).any {
+                                        inputModalities.optString(it).equals("image", ignoreCase = true)
+                                    }
+                                val outputModalities = architecture?.optJSONArray("output_modalities")
                                 val producesText = outputModalities == null ||
                                     (0 until outputModalities.length()).any {
                                         outputModalities.optString(it).equals("text", ignoreCase = true)
@@ -282,6 +324,7 @@ object OpenRouter {
                                         provider = provider,
                                         contextLength = if (m.has("context_length")) m.optInt("context_length") else null,
                                         isFree = promptPrice == 0.0,
+                                        supportsImages = acceptsImages,
                                     ),
                                 )
                             }

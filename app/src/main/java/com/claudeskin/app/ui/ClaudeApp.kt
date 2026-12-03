@@ -1,25 +1,35 @@
 package com.claudeskin.app.ui
 
+import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,9 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -58,16 +66,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.claudeskin.app.data.MediaStore
 import com.claudeskin.app.data.OpenRouterModel
+import com.claudeskin.app.data.artifactsOf
 import com.claudeskin.app.theme.ClaudeCream
 import com.claudeskin.app.theme.ClaudeDark
 import com.claudeskin.app.theme.ClaudeMuted
 import com.claudeskin.app.theme.ClaudeOutline
 import kotlinx.coroutines.launch
 
-enum class ClaudeScreen {
-    Chat,
-    Settings,
+/** Screens that stack on top of the tab pager. */
+private sealed interface Pushed {
+    data object Settings : Pushed
+    data class ProjectChats(val projectId: String) : Pushed
 }
 
 @Composable
@@ -75,25 +86,78 @@ fun ClaudeApp() {
     val viewModel: ClaudeViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
 
     val conversations by viewModel.conversations.collectAsState()
+    val projects by viewModel.projects.collectAsState()
     val activeId by viewModel.activeId.collectAsState()
     val messages by viewModel.messages.collectAsState()
     val generating by viewModel.generating.collectAsState()
     val input by viewModel.input.collectAsState()
+    val pendingAttachments by viewModel.pendingAttachments.collectAsState()
     val models by viewModel.models.collectAsState()
     val selectedModelId by viewModel.selectedModelId.collectAsState()
     val apiKey by viewModel.apiKey.collectAsState()
     val error by viewModel.error.collectAsState()
+    val effort by viewModel.effort.collectAsState()
 
-    var screen by remember { mutableStateOf(ClaudeScreen.Chat) }
+    var tab by remember { mutableStateOf(Tab.Chat) }
+    var pushed by remember { mutableStateOf<Pushed?>(null) }
     var drawerOpen by remember { mutableStateOf(false) }
     var modelSheetOpen by remember { mutableStateOf(false) }
+    var plusOpen by remember { mutableStateOf(false) }
+    var effortOpen by remember { mutableStateOf(false) }
+    var recentTab by remember { mutableStateOf<Tab?>(null) }
     var overflowOpen by remember { mutableStateOf(false) }
 
-    val snackbarHostState = remember { SnackbarHostState() }
+    val pagerState = rememberPagerState(pageCount = { Tab.entries.size })
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    fun notice(message: String) {
+        scope.launch { snackbarHostState.showSnackbar(message) }
+    }
+
+    fun goTo(target: Tab) {
+        scope.launch { pagerState.animateScrollToPage(target.ordinal) }
+    }
+
+    LaunchedEffect(pagerState.currentPage) {
+        tab = Tab.entries[pagerState.currentPage]
+    }
+
+    // Photo picker, camera and text files all feed the same composer.
+    val photos = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(MediaStore.MAX_IMAGES),
+    ) { uris ->
+        val room = MediaStore.MAX_IMAGES - pendingAttachments.size
+        uris.take(room).forEach { viewModel.addAttachment(it) }
+        if (uris.size > room) notice("You can attach up to ${MediaStore.MAX_IMAGES} images.")
+    }
+
+    val camera = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicturePreview(),
+    ) { bitmap: Bitmap? ->
+        if (bitmap != null) viewModel.addAttachment(bitmap)
+    }
+
+    val files = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = MediaStore.readText(appContext, uri)
+        if (text.isNullOrBlank()) {
+            notice("That file isn't plain text. Try a .txt, .md or .json file.")
+        } else {
+            val merged = if (input.isBlank()) text else "${input.trimEnd()}\n\n$text"
+            viewModel.updateInput(merged)
+            notice("Added the file's text to your message.")
+        }
+    }
 
     BackHandler(enabled = drawerOpen) { drawerOpen = false }
-    BackHandler(enabled = screen == ClaudeScreen.Settings) { screen = ClaudeScreen.Chat }
+    BackHandler(enabled = !drawerOpen && pushed != null) { pushed = null }
+    BackHandler(enabled = !drawerOpen && pushed == null && tab != Tab.Chat) {
+        goTo(Tab.Chat)
+    }
 
     LaunchedEffect(error) {
         val err = error
@@ -103,23 +167,20 @@ fun ClaudeApp() {
         }
     }
 
-    LaunchedEffect(screen, apiKey.isNotBlank()) {
-        if (screen == ClaudeScreen.Chat && apiKey.isNotBlank() && models.isEmpty()) {
-            viewModel.refreshModels()
-        }
-    }
-
     val selectedModel: OpenRouterModel? = models.firstOrNull { it.id == selectedModelId }
+
+    val density = LocalDensity.current
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
 
     Scaffold(
         containerColor = ClaudeCream,
         topBar = {
-            if (screen == ClaudeScreen.Chat) {
+            if (pushed == null && tab == Tab.Chat) {
                 ClaudeTopBar(
                     onMenuClick = { drawerOpen = true },
                     onNewChat = {
                         viewModel.newChat()
-                        screen = ClaudeScreen.Chat
+                        goTo(Tab.Chat)
                     },
                     overflowOpen = overflowOpen,
                     onOverflowClick = { overflowOpen = !overflowOpen },
@@ -131,8 +192,23 @@ fun ClaudeApp() {
                     },
                     onOpenSettings = {
                         overflowOpen = false
-                        screen = ClaudeScreen.Settings
+                        pushed = Pushed.Settings
                     },
+                )
+            }
+        },
+        bottomBar = {
+            AnimatedVisibility(
+                visible = pushed == null && !imeVisible,
+                enter = slideInVertically(ClaudeMotion.spatial()) { it / 2 } +
+                    fadeIn(ClaudeMotion.fastEffects()),
+                exit = slideOutVertically(ClaudeMotion.spatial()) { it / 2 } +
+                    fadeOut(ClaudeMotion.fastEffects()),
+            ) {
+                ClaudeTabBar(
+                    selected = tab,
+                    onSelect = { goTo(it) },
+                    onLongPress = { recentTab = it },
                 )
             }
         },
@@ -144,35 +220,105 @@ fun ClaudeApp() {
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding),
         ) {
-            when (screen) {
-                ClaudeScreen.Chat -> {
-                    ClaudeChatScreen(
-                        messages = messages,
-                        generating = generating,
-                        input = input,
-                        onInputChange = { viewModel.updateInput(it) },
-                        onSend = { text -> viewModel.send(text) },
-                        onStop = { viewModel.stopGenerating() },
-                        onRetry = { id -> viewModel.retry(id) },
-                        selectedModel = selectedModel,
-                        onModelClick = { modelSheetOpen = true },
-                        needsApiKey = apiKey.isBlank(),
-                        onOpenSettings = { screen = ClaudeScreen.Settings },
-                        onNotice = { message ->
-                            scope.launch { snackbarHostState.showSnackbar(message) }
-                        },
-                    )
+            val screen = pushed
+            if (screen != null) {
+                when (current@ screen) {
+                    is Pushed.Settings -> {
+                        ClaudeSettingsScreen(
+                            apiKey = apiKey,
+                            onApiKeyChange = { key -> viewModel.setApiKey(key) },
+                            models = models,
+                            selectedModelId = selectedModelId,
+                            onRefreshModels = { viewModel.refreshModels() },
+                            onOpenModelPicker = { modelSheetOpen = true },
+                            onBack = { pushed = null },
+                        )
+                    }
+
+                    is Pushed.ProjectChats -> {
+                        val project = projects.firstOrNull { it.id == screen.projectId }
+                        if (project == null) {
+                            pushed = null
+                        } else {
+                            ClaudeProjectDetailScreen(
+                                project = project,
+                                conversations = conversations,
+                                onBack = { pushed = null },
+                                onOpenChat = { id ->
+                                    viewModel.selectChat(id)
+                                    pushed = null
+                                    goTo(Tab.Chat)
+                                },
+                                onNewChat = {
+                                    viewModel.newChat(projectId = project.id)
+                                    pushed = null
+                                    goTo(Tab.Chat)
+                                },
+                                onDeleteChat = { viewModel.deleteConversation(it) },
+                            )
+                        }
+                    }
                 }
-                ClaudeScreen.Settings -> {
-                    ClaudeSettingsScreen(
-                        apiKey = apiKey,
-                        onApiKeyChange = { key -> viewModel.setApiKey(key) },
-                        models = models,
-                        selectedModelId = selectedModelId,
-                        onRefreshModels = { viewModel.refreshModels() },
-                        onOpenModelPicker = { modelSheetOpen = true },
-                        onBack = { screen = ClaudeScreen.Chat },
-                    )
+            } else {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxSize(),
+                    beyondViewportPageCount = 1,
+                ) { page ->
+                    when (Tab.entries[page]) {
+                        Tab.Chat -> ClaudeChatScreen(
+                            messages = messages,
+                            generating = generating,
+                            input = input,
+                            pendingAttachments = pendingAttachments,
+                            onInputChange = { viewModel.updateInput(it) },
+                            onSend = { text -> viewModel.send(text) },
+                            onStop = { viewModel.stopGenerating() },
+                            onRetry = { id -> viewModel.retry(id) },
+                            selectedModel = selectedModel,
+                            onModelClick = { modelSheetOpen = true },
+                            needsApiKey = apiKey.isBlank(),
+                            onOpenSettings = { pushed = Pushed.Settings },
+                            onNotice = { notice(it) },
+                            onOpenPlus = { plusOpen = true },
+                            onRemoveAttachment = { viewModel.removeAttachment(it) },
+                            onModelLongPress = { effortOpen = true },
+                        )
+
+                        Tab.Projects -> ClaudeProjectsScreen(
+                            projects = projects,
+                            conversations = conversations,
+                            onCreate = { name ->
+                                viewModel.createProject(name)?.let {
+                                    pushed = Pushed.ProjectChats(it)
+                                }
+                            },
+                            onOpen = { id -> pushed = Pushed.ProjectChats(id) },
+                            onRename = { id, name -> viewModel.renameProject(id, name) },
+                            onDelete = { id -> viewModel.deleteProject(id) },
+                        )
+
+                        Tab.Code -> ClaudeCodeScreen(
+                            conversations = conversations,
+                            onOpenChat = { id ->
+                                viewModel.selectChat(id)
+                                goTo(Tab.Chat)
+                            },
+                            onStartCodingChat = {
+                                viewModel.newChat()
+                                viewModel.updateInput("Let's work on some code. Here's what I'm building: ")
+                                goTo(Tab.Chat)
+                            },
+                        )
+
+                        Tab.Artifacts -> ClaudeArtifactsScreen(
+                            conversations = conversations,
+                            onOpenConversation = { id ->
+                                viewModel.selectChat(id)
+                                goTo(Tab.Chat)
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -181,22 +327,29 @@ fun ClaudeApp() {
     ClaudeDrawer(
         open = drawerOpen,
         conversations = conversations,
+        projects = projects,
         activeId = activeId,
         onNewChat = {
-            viewModel.newChat()
-            screen = ClaudeScreen.Chat
+            viewModel.newChat(projectId = null)
+            goTo(Tab.Chat)
             drawerOpen = false
         },
         onSelectChat = { id ->
             viewModel.selectChat(id)
-            screen = ClaudeScreen.Chat
+            goTo(Tab.Chat)
             drawerOpen = false
         },
         onClose = { drawerOpen = false },
         onOpenSettings = {
             drawerOpen = false
-            screen = ClaudeScreen.Settings
+            pushed = Pushed.Settings
         },
+        onOpenProjects = { goTo(Tab.Projects) },
+        onOpenCode = { goTo(Tab.Code) },
+        onOpenArtifacts = { goTo(Tab.Artifacts) },
+        onRenameChat = { id, title -> viewModel.renameConversation(id, title) },
+        onDeleteChat = { id -> viewModel.deleteConversation(id) },
+        onUnavailable = { notice(it) },
     )
 
     ClaudeModelSheet(
@@ -210,6 +363,86 @@ fun ClaudeApp() {
         onRefreshModels = { viewModel.refreshModels() },
         onDismiss = { modelSheetOpen = false },
     )
+
+    if (plusOpen) {
+        ClaudePlusSheet(
+            onDismiss = { plusOpen = false },
+            onCamera = {
+                plusOpen = false
+                camera.launch(null)
+            },
+            onPhotos = {
+                plusOpen = false
+                photos.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            },
+            onFiles = {
+                plusOpen = false
+                files.launch(arrayOf("text/plain", "text/markdown", "application/json"))
+            },
+            onProjects = {
+                plusOpen = false
+                goTo(Tab.Projects)
+            },
+            onModel = {
+                plusOpen = false
+                modelSheetOpen = true
+            },
+            onUnavailable = { notice(it) },
+        )
+    }
+
+    if (effortOpen) {
+        ClaudeEffortSheet(
+            effort = effort,
+            onSelect = { option ->
+                viewModel.setEffort(option)
+                effortOpen = false
+                notice("Effort set to ${option.label.lowercase()}.")
+            },
+            onDismiss = { effortOpen = false },
+        )
+    }
+
+    recentTab?.let { activeTab ->
+        val rows = when (activeTab) {
+            Tab.Chat -> conversations.take(6).map {
+                RecentRow(it.id, it.title, relativeTime(it.updatedAt))
+            }
+
+            Tab.Projects -> projects.take(6).map { RecentRow(it.id, it.name) }
+
+            Tab.Code -> conversations
+                .filter { chat -> chat.messages.any { it.content.contains("```") } }
+                .take(6)
+                .map { RecentRow(it.id, it.title, relativeTime(it.updatedAt)) }
+
+            Tab.Artifacts -> artifactsOf(conversations).take(6).map { artifact ->
+                RecentRow(
+                    id = artifact.conversationId,
+                    title = artifact.conversationTitle,
+                    meta = artifact.language?.ifBlank { "text" } ?: "text",
+                )
+            }
+        }
+
+        ClaudeRecentSheet(
+            tab = activeTab,
+            rows = rows,
+            onDismiss = { recentTab = null },
+            onOpen = { id ->
+                recentTab = null
+                when (activeTab) {
+                    Tab.Projects -> pushed = Pushed.ProjectChats(id)
+                    else -> {
+                        viewModel.selectChat(id)
+                        goTo(Tab.Chat)
+                    }
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -244,7 +477,7 @@ fun ClaudeTopBar(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
-                ClaudeMenuGlyph(modifier = Modifier.size(19.dp))
+                ClaudeStarburst(modifier = Modifier.size(22.dp))
             }
         }
 
@@ -305,41 +538,6 @@ fun ClaudeTopBar(
                 }
             }
         }
-    }
-}
-
-/** Three hand-drawn-feeling rules, matching the reference hamburger. */
-@Composable
-private fun ClaudeMenuGlyph(modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val stroke = h * 0.11f
-        val xs = w * 0.08f
-        val topLen = w * 0.76f
-        val midLen = w * 0.84f
-        val botLen = w * 0.64f
-        drawLine(
-            color = ClaudeDark,
-            start = Offset(xs, h * 0.22f),
-            end = Offset(xs + topLen, h * 0.22f),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            color = ClaudeDark,
-            start = Offset(xs, h * 0.5f),
-            end = Offset(xs + midLen, h * 0.5f),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            color = ClaudeDark,
-            start = Offset(xs, h * 0.78f),
-            end = Offset(xs + botLen, h * 0.78f),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round,
-        )
     }
 }
 
