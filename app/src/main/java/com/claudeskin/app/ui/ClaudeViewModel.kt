@@ -168,6 +168,8 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
             _activeId.value = convo.id
             _activeProjectId.value = convo.projectId
             _messages.value = convo.messages
+            _activeSessionId.value =
+                _sessions.value.firstOrNull { it.conversationId == convo.id }?.id
         }
     }
 
@@ -428,14 +430,14 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     /** Opens the session's chat, creating one linked to the session when needed. */
     fun openSession(id: String) {
         val session = _sessions.value.firstOrNull { it.id == id } ?: return
-        _activeSessionId.value = id
-        val convoId = session.conversationId
-        val convo = convoId?.let { cid -> _conversations.value.firstOrNull { it.id == cid } }
+        val convo = session.conversationId
+            ?.let { cid -> _conversations.value.firstOrNull { it.id == cid } }
         if (convo != null) {
             selectChat(convo.id)
         } else {
             newChat()
         }
+        _activeSessionId.value = id
     }
 
     fun leaveSession() {

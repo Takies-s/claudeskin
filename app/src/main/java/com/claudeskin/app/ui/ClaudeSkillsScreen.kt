@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -66,18 +67,45 @@ fun ClaudeSkillsScreen(
 ) {
     var dialog by remember { mutableStateOf<SkillDialog?>(null) }
 
-    Box(
+    LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(ClaudeCream),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 88.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
             item {
-                ClaudeScreenHeader(title = "Skills", onBack = onBack)
+                ClaudeScreenHeader(
+                    title = "Skills",
+                    onBack = onBack,
+                    trailing = {
+                        Surface(
+                            shape = CircleShape,
+                            color = ClaudeDark,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .clickable { dialog = SkillDialog.Create },
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Add,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.size(5.dp))
+                                Text(
+                                    text = "New skill",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color.White,
+                                )
+                            }
+                        }
+                    },
+                )
             }
             item {
                 Text(
@@ -113,7 +141,7 @@ fun ClaudeSkillsScreen(
                                 color = ClaudeDark,
                             )
                             Text(
-                                text = "Tap + to write your first one.",
+                                text = "Tap \"New skill\" to write your first one.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = ClaudeMuted,
                             )
@@ -121,34 +149,13 @@ fun ClaudeSkillsScreen(
                     }
                 }
             }
-            items(skills, key = { it.id }) { skill ->
-                SkillRow(
-                    skill = skill,
-                    onToggle = { onToggle(skill.id) },
-                    onEdit = { dialog = SkillDialog.Edit(skill) },
-                    onDelete = { onDelete(skill.id) },
-                )
-            }
-        }
-
-        Surface(
-            shape = CircleShape,
-            color = ClaudeOrange,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(20.dp)
-                .size(54.dp)
-                .clip(CircleShape)
-                .clickable { dialog = SkillDialog.Create },
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Outlined.Add,
-                    contentDescription = "Add a skill",
-                    tint = Color.White,
-                    modifier = Modifier.size(26.dp),
-                )
-            }
+        items(skills, key = { it.id }) { skill ->
+            SkillRow(
+                skill = skill,
+                onToggle = { onToggle(skill.id) },
+                onEdit = { dialog = SkillDialog.Edit(skill) },
+                onDelete = { onDelete(skill.id) },
+            )
         }
     }
 
@@ -290,12 +297,21 @@ private fun SkillDialogView(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(text = title, color = ClaudeDark) },
+        containerColor = ClaudeCream,
+        shape = RoundedCornerShape(24.dp),
+        title = {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = ClaudeDark,
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = ClaudeSurfaceVariant,
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.White,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, ClaudeOutline),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     BasicTextField(
@@ -306,7 +322,7 @@ private fun SkillDialogView(
                         cursorBrush = SolidColor(ClaudeOrange),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(10.dp),
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         decorationBox = { inner ->
                             Box {
                                 if (name.isEmpty()) {
@@ -322,25 +338,29 @@ private fun SkillDialogView(
                     )
                 }
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = ClaudeSurfaceVariant,
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color.White,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, ClaudeOutline),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     BasicTextField(
                         value = body,
                         onValueChange = { body = it },
-                        textStyle = MaterialTheme.typography.bodySmall.copy(color = ClaudeDark),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = ClaudeDark),
                         cursorBrush = SolidColor(ClaudeOrange),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(10.dp),
+                            .height(84.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         decorationBox = { inner ->
                             Box {
                                 if (body.isEmpty()) {
                                     Text(
                                         text = "Instructions the model should follow…",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.bodyMedium,
                                         color = ClaudeMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                 }
                                 inner()
@@ -359,6 +379,5 @@ private fun SkillDialogView(
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(text = "Cancel", color = ClaudeMuted) }
         },
-        containerColor = ClaudeCream,
     )
 }

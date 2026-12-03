@@ -10,6 +10,22 @@ any OpenAI-compatible server**.
 > follows Anthropic's November 2026 Android redesign, and replies stream from
 > whichever OpenRouter model you pick.
 
+## What's new in 2.4
+
+- **Code sessions actually attach now.** Starting a new session (or reopening one
+  from the Code tab) no longer dropped you into a plain chat with the session
+  silently detached — `openSession` was setting the active session and then
+  immediately clearing it when it created the session's chat. The session chip
+  now shows in the composer area and its repo/branch/instructions really are
+  sent with every message.
+- **Sessions survive app restarts with their chat**: relaunching restores the
+  active session alongside the last conversation, so the chip is there on
+  reopen instead of only after tapping the session again.
+- **Theme consistency pass**: the Skills screen's out-of-place floating button
+  is now the same dark "New skill" header pill the Code screen uses, and the
+  skill and MCP-tool dialogs match the app's cream 24dp dialog style with
+  white bordered fields.
+
 ## What's new in 2.3
 
 - **Skills are real.** Write reusable instruction packs (name + instructions),
@@ -277,8 +293,8 @@ Copies sit in the [`APKs/`](APKs/) folder — every released version, oldest to
 newest, one per release going forward:
 
 ```bash
-adb install -r APKs/ClaudeSkin-2.3.apk          # release, minified
-adb install -r APKs/ClaudeSkin-2.3-debug.apk    # debug
+adb install -r APKs/ClaudeSkin-2.4.apk          # release, minified
+adb install -r APKs/ClaudeSkin-2.4-debug.apk    # debug
 ```
 
 Or copy the APK to the phone and open it (allow "install unknown apps" for your

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -320,7 +321,15 @@ fun ClaudeConnectorsScreen(
     toolDialog?.let { tool ->
         AlertDialog(
             onDismissRequest = { toolDialog = null },
-            title = { Text(text = tool.name, color = ClaudeDark) },
+            containerColor = ClaudeCream,
+            shape = RoundedCornerShape(24.dp),
+            title = {
+                Text(
+                    text = tool.name,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = ClaudeDark,
+                )
+            },
             text = {
                 Column {
                     if (tool.description.isNotBlank()) {
@@ -338,18 +347,20 @@ fun ClaudeConnectorsScreen(
                         modifier = Modifier.padding(bottom = 6.dp),
                     )
                     Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = ClaudeSurfaceVariant,
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color.White,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, ClaudeOutline),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         BasicTextField(
                             value = toolArgs,
                             onValueChange = { toolArgs = it },
-                            textStyle = MaterialTheme.typography.bodySmall.copy(color = ClaudeDark),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = ClaudeDark),
                             cursorBrush = SolidColor(ClaudeOrange),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(10.dp),
+                                .height(84.dp)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
                         )
                     }
                 }
@@ -377,7 +388,6 @@ fun ClaudeConnectorsScreen(
                     Text(text = "Cancel", color = ClaudeMuted)
                 }
             },
-            containerColor = ClaudeCream,
         )
     }
 }
