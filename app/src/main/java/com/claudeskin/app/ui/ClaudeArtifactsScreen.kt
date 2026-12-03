@@ -32,7 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Visibility
@@ -507,7 +507,7 @@ fun ArtifactViewer(
                         )
                     }
                     if (onOpenChat != null) {
-                        ActionPill(icon = Icons.Outlined.OpenInNew, label = "Chat") {
+                        ActionPill(icon = Icons.AutoMirrored.Outlined.OpenInNew, label = "Chat") {
                             onOpenChat()
                         }
                     }

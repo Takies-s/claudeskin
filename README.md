@@ -9,6 +9,32 @@ Groq, Mistral, DeepSeek, xAI, Together, Ollama or any OpenAI-compatible server**
 > follows Anthropic's November 2026 Android redesign, and replies stream from
 > whichever OpenRouter model you pick.
 
+## What's new in 1.8
+
+A fidelity and correctness pass: the empty state, the composer and the reply
+actions now match the redesigned app, and a batch of long-standing bugs is gone.
+
+- **Empty state matches the real one**: a serif "Welcome" ("Welcome back" when
+  you already have chats) under the illustration, with the two chips the real app
+  shows — **Chat with Claude**, which focuses the composer, and a model chip that
+  reads like "Sonnet 5.5 Medium" (model + effort) and opens the model picker.
+- **"Reply to Claude"** is the composer placeholder once a conversation has
+  messages; "Chat with Claude" stays for the empty state, as in the real app.
+- **Copy under every finished reply** — the same quiet copy affordance the real
+  app puts beneath a response, with a Copied confirmation that resets.
+- **Top-right compose starts a fresh chat outside any project**; previously it
+  silently kept you inside the last opened project.
+- **Markdown fixes**: single-dash table dividers (`|-|-|`) now parse, and fenced
+  blocks only close on a fence of the same character at least as long as the
+  opener (a `~~~` block no longer ends at a ```` ``` ```` line, and ```` ```` ````
+  code containing ``` survives).
+- **Settings tells the truth**: the About card shows the real versionName, and
+  keyless providers (Ollama, Custom) no longer display "Create a key at …".
+- **Add files** accepts any text-based type (Markdown, CSV, YAML, TOML, XML,
+  JSON) and the sheet no longer promises PDFs it can't read.
+- Code-card Copy resets to its label after two seconds, and deprecated icon
+  imports were swapped for their AutoMirrored versions.
+
 ## What's new in 1.7
 
 This release closes the gap between the skin and the real app: typography, icons
@@ -158,14 +184,14 @@ Two builds are produced:
 
 | Build | Path | Size | Use |
 | --- | --- | --- | --- |
-| Release | `app/build/outputs/apk/release/app-release.apk` | ~1.6 MB | everyday side-loading |
+| Release | `app/build/outputs/apk/release/app-release.apk` | ~2 MB | everyday side-loading |
 | Debug | `app/build/outputs/apk/debug/app-debug.apk` | ~17 MB | inspecting, logcat |
 
 Copies sit in the repo root:
 
 ```bash
-adb install -r ClaudeSkin-1.7.apk          # release, minified
-adb install -r ClaudeSkin-1.7-debug.apk    # debug
+adb install -r ClaudeSkin-1.8.apk          # release, minified
+adb install -r ClaudeSkin-1.8-debug.apk    # debug
 ```
 
 Or copy the APK to the phone and open it (allow "install unknown apps" for your
@@ -198,7 +224,7 @@ export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 ./gradlew assembleDebug
 ```
 
-Verify with `./gradlew testDebugUnitTest lintDebug` (63 tests: Markdown parsing,
+Verify with `./gradlew testDebugUnitTest lintDebug` (67 tests: Markdown parsing,
 request building for both wire protocols, catalog parsing and pricing, list and
 scroll logic, and Robolectric renders of every screen plus the paid-model
 confirmation). Build the release APK with `./gradlew assembleRelease`.

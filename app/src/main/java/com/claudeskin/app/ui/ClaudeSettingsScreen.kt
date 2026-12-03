@@ -23,7 +23,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -77,6 +77,12 @@ fun ClaudeSettingsScreen(
     onResponseFontChange: (Boolean) -> Unit = {},
 ) {
     val selectedModel = models.firstOrNull { it.id == selectedModelId }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val versionName = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty()
+    }
     var draft by remember { mutableStateOf(apiKey) }
     var urlDraft by remember { mutableStateOf(baseUrl) }
     var revealed by remember { mutableStateOf(false) }
@@ -123,7 +129,7 @@ fun ClaudeSettingsScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.ArrowBack,
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
                         tint = ClaudeDark,
                         modifier = Modifier.size(19.dp),
@@ -273,8 +279,7 @@ fun ClaudeSettingsScreen(
         Spacer(modifier = Modifier.size(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = provider.keyUrl.ifBlank { "No key required" }
-                    .let { if (provider.keyUrl.isBlank()) it else "Create a key at ${provider.keyUrl}" },
+                text = if (provider.requiresKey) "Create a key at ${provider.keyUrl}" else "No key required",
                 style = MaterialTheme.typography.labelSmall,
                 color = ClaudeMuted,
                 modifier = Modifier.weight(1f),
@@ -450,7 +455,7 @@ fun ClaudeSettingsScreen(
                 )
                 Spacer(modifier = Modifier.size(4.dp))
                 Text(
-                    text = "ClaudeSkin 1.6 — a Compose rebuild of Claude's mobile skin. Chats, images, voice input, projects, artifacts and code sessions live on this device; replies stream from whichever provider and model you choose, with your own key.",
+                    text = "ClaudeSkin ${versionName.ifBlank { "1.8" }} — a Compose rebuild of Claude's mobile skin. Chats, images, voice input, projects, artifacts and code sessions live on this device; replies stream from whichever provider and model you choose, with your own key.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = ClaudeMuted,
                 )

@@ -38,7 +38,7 @@ object Markdown {
     private val ListRegex = Regex("^(\\s*)([-*+]|(\\d{1,9})[.)])\\s+(.*)$")
     private val FenceRegex = Regex("^\\s*(`{3,}|~{3,})\\s*([^`]*)$")
     private val TableDividerRegex =
-        Regex("^\\s*\\|?\\s*:?-{2,}:?\\s*(\\|\\s*:?-{2,}:?\\s*)+\\|?\\s*$")
+        Regex("^\\s*\\|?\\s*:?-{1,}:?\\s*(\\|\\s*:?-{1,}:?\\s*)+\\|?\\s*$")
 
     fun parse(markdown: String): List<MdBlock> {
         val blocks = mutableListOf<MdBlock>()
@@ -70,7 +70,7 @@ object Markdown {
                 i++
                 while (i < lines.size) {
                     val candidate = lines[i].trimStart()
-                    if (candidate.startsWith(marker.take(3)) && candidate.drop(3).isBlank()) {
+                    if (closesFence(candidate, marker)) {
                         i++
                         break
                     }
@@ -156,6 +156,13 @@ object Markdown {
         }
 
         return blocks
+    }
+
+    /** A closing fence repeats the opening character at least as many times and adds nothing else. */
+    private fun closesFence(candidate: String, marker: String): Boolean {
+        if (candidate.isEmpty() || candidate[0] != marker[0]) return false
+        val run = candidate.takeWhile { it == marker[0] }
+        return run.length >= marker.length && candidate.drop(run.length).isBlank()
     }
 
     private fun splitRow(line: String): List<String> {

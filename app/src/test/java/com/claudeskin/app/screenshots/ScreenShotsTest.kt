@@ -496,7 +496,7 @@ class ScreenShotsTest {
             check(b.left >= 0f && b.right <= root.width) { "tab overflows horizontally: $b" }
             check(b.bottom <= root.height) { "tab overflows vertically: $b" }
         }
-        val composer = rule.onNodeWithText("Chat with Claude").fetchSemanticsNode().boundsInRoot
+        val composer = rule.onNodeWithText("Reply to Claude").fetchSemanticsNode().boundsInRoot
         println("COMPOSER ${composer.left.toInt()},${composer.top.toInt()},${composer.right.toInt()},${composer.bottom.toInt()}")
         check(composer.bottom <= tabs.first().top) { "composer overlaps the tab bar" }
     }

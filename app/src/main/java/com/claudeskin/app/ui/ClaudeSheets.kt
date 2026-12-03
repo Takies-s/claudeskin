@@ -128,7 +128,7 @@ fun PlusSheetContent(
         )
         PlusRow(Icons.Outlined.CameraAlt, "Camera", "Take a photo", onCamera)
         PlusRow(Icons.Outlined.Image, "Photos", "From your library", onPhotos)
-        PlusRow(Icons.Outlined.PictureAsPdf, "Add files", "Text or PDF on device", onFiles)
+        PlusRow(Icons.Outlined.PictureAsPdf, "Add files", "Text, Markdown or code files", onFiles)
         HorizontalDivider(color = ClaudeOutline, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
         PlusRow(Icons.Outlined.FolderOpen, "Add to project", "Chat inside a project", onProjects)
         ResearchRow(

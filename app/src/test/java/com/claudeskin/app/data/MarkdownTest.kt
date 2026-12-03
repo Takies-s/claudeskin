@@ -68,6 +68,22 @@ class MarkdownTest {
     }
 
     @Test
+    fun `tilde fence does not close on backticks and vice versa`() {
+        val blocks = Markdown.parse("~~~js\nconst a = ```;\n~~~\nafter")
+        val code = blocks.filterIsInstance<MdBlock.Code>().single()
+        assertEquals("js", code.language)
+        assertEquals("const a = ```;", code.code)
+        assertTrue(blocks.last() is MdBlock.Paragraph)
+    }
+
+    @Test
+    fun `longer backtick fence needs an equally long close`() {
+        val blocks = Markdown.parse("````text\nstill ``` inside\n````\nafter")
+        val code = blocks.filterIsInstance<MdBlock.Code>().single()
+        assertEquals("still ``` inside", code.code)
+    }
+
+    @Test
     fun `unclosed fence still renders as code`() {
         val blocks = Markdown.parse("```python\nprint(1)")
         val code = blocks.filterIsInstance<MdBlock.Code>().single()
@@ -89,6 +105,15 @@ class MarkdownTest {
         assertEquals(2, table.header.size)
         assertEquals(1, table.rows.size)
         assertEquals("2", table.rows[0][1].single().text)
+    }
+
+    @Test
+    fun `single dash table divider still parses`() {
+        val table = Markdown.parse("| a | b |\n|-|-|\n| 1 | 2 |\n")
+            .filterIsInstance<MdBlock.Table>()
+            .single()
+        assertEquals(2, table.header.size)
+        assertEquals("1", table.rows[0][0].single().text)
     }
 
     @Test

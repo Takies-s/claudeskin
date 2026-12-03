@@ -189,7 +189,7 @@ fun ClaudeApp() {
                 ClaudeTopBar(
                     onMenuClick = { drawerOpen = true },
                     onNewChat = {
-                        viewModel.newChat()
+                        viewModel.newChat(projectId = null)
                         goTo(Tab.Chat)
                     },
                     overflowOpen = overflowOpen,
@@ -304,6 +304,8 @@ fun ClaudeApp() {
                             onModelLongPress = { effortOpen = true },
                             activeSession = sessions.firstOrNull { it.id == activeSessionId }?.title,
                             onLeaveSession = { viewModel.leaveSession() },
+                            returning = conversations.isNotEmpty(),
+                            effortLabel = effort.label,
                         )
                         }
 
@@ -412,7 +414,18 @@ fun ClaudeApp() {
             },
             onFiles = {
                 plusOpen = false
-                files.launch(arrayOf("text/plain", "text/markdown", "application/json"))
+                files.launch(
+                    arrayOf(
+                        "text/*",
+                        "text/markdown",
+                        "text/x-markdown",
+                        "application/json",
+                        "application/xml",
+                        "application/yaml",
+                        "application/toml",
+                        "text/csv",
+                    ),
+                )
             },
             onProjects = {
                 plusOpen = false
