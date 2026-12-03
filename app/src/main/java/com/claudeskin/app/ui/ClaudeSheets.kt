@@ -96,6 +96,7 @@ fun ClaudePlusSheet(
     onFiles: () -> Unit,
     onProjects: () -> Unit,
     onConnectors: () -> Unit,
+    onSkills: () -> Unit,
     onModel: () -> Unit,
     onUnavailable: (String) -> Unit,
 ) {
@@ -106,6 +107,7 @@ fun ClaudePlusSheet(
             onFiles = onFiles,
             onProjects = onProjects,
             onConnectors = onConnectors,
+            onSkills = onSkills,
             onModel = onModel,
             onUnavailable = onUnavailable,
         )
@@ -119,6 +121,7 @@ fun PlusSheetContent(
     onFiles: () -> Unit,
     onProjects: () -> Unit,
     onConnectors: () -> Unit,
+    onSkills: () -> Unit,
     onModel: () -> Unit,
     onUnavailable: (String) -> Unit,
 ) {
@@ -139,10 +142,8 @@ fun PlusSheetContent(
                 onUnavailable("Research needs Claude's web search, which this local app can't call.")
             },
         )
-        PlusRow(Icons.Outlined.Extension, "Connectors", "GitHub and Google Drive", onConnectors)
-        PlusRow(Icons.Outlined.Psychology, "Skills", "Not in this local skin", {
-            onUnavailable("Skills need your Claude account, which this local app doesn't use.")
-        })
+        PlusRow(Icons.Outlined.Extension, "Connectors", "GitHub, Drive & MCP", onConnectors)
+        PlusRow(Icons.Outlined.Psychology, "Skills", "Instruction packs you can toggle", onSkills)
         PlusRow(Icons.Outlined.Memory, "Model", "Swap the model", onModel)
         Spacer(modifier = Modifier.height(12.dp))
     }

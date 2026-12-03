@@ -85,6 +85,7 @@ import kotlinx.coroutines.launch
 private sealed interface Pushed {
     data object Settings : Pushed
     data object Connectors : Pushed
+    data object Skills : Pushed
     data class ProjectChats(val projectId: String) : Pushed
 }
 
@@ -110,6 +111,7 @@ fun ClaudeApp() {
     val sessions by viewModel.sessions.collectAsState()
     val activeSessionId by viewModel.activeSessionId.collectAsState()
     val connectors by viewModel.connectors.collectAsState()
+    val skills by viewModel.skills.collectAsState()
     val systemPrompt by viewModel.systemPrompt.collectAsState()
 
     var tab by remember { mutableStateOf(Tab.Chat) }
@@ -262,10 +264,11 @@ fun ClaudeApp() {
                         ClaudeConnectorsScreen(
                             connectors = connectors,
                             onBack = { pushed = null },
-                            onConnect = { id, credential ->
+                            onConnect = { id, credential, extra ->
                                 when (id) {
                                     ConnectorId.GitHub -> viewModel.connectGitHub(credential)
                                     ConnectorId.GoogleDrive -> viewModel.connectGoogleDrive(credential)
+                                    ConnectorId.Mcp -> viewModel.connectMcp(credential, extra, "")
                                 }
                             },
                             onDisconnect = { viewModel.disconnectConnector(it) },
@@ -276,12 +279,31 @@ fun ClaudeApp() {
                             },
                             driveFiles = { viewModel.driveFiles() },
                             driveFile = { viewModel.driveFile(it) },
+                            mcpTools = { viewModel.mcpTools() },
+                            mcpCall = { session, tool, args ->
+                                viewModel.mcpCall(session, tool, args)
+                            },
                             onAttach = { text ->
                                 val merged = if (input.isBlank()) text else "${input.trimEnd()}\n\n$text"
                                 viewModel.updateInput(merged)
                                 pushed = null
                                 notice("Added the file's text to your message.")
                             },
+                        )
+                    }
+
+                    is Pushed.Skills -> {
+                        ClaudeSkillsScreen(
+                            skills = skills,
+                            onBack = { pushed = null },
+                            onAdd = { name, body ->
+                                viewModel.addSkill(name, body)
+                            },
+                            onRename = { id, name, body ->
+                                viewModel.renameSkill(id, name, body)
+                            },
+                            onDelete = { viewModel.deleteSkill(it) },
+                            onToggle = { viewModel.toggleSkill(it) },
                         )
                     }
 
@@ -471,6 +493,10 @@ fun ClaudeApp() {
             onConnectors = {
                 plusOpen = false
                 pushed = Pushed.Connectors
+            },
+            onSkills = {
+                plusOpen = false
+                pushed = Pushed.Skills
             },
             onModel = {
                 plusOpen = false

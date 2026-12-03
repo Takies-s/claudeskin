@@ -24,6 +24,10 @@ enum class ConnectorId(val label: String, val blurb: String) {
         label = "Google Drive",
         blurb = "Pull text files from Drive with an OAuth access token.",
     ),
+    Mcp(
+        label = "Custom MCP",
+        blurb = "Connect any Streamable-HTTP MCP server and call its tools.",
+    ),
 }
 
 class ConnectorException(message: String) : Exception(message)

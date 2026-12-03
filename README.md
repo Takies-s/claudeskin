@@ -10,6 +10,21 @@ any OpenAI-compatible server**.
 > follows Anthropic's November 2026 Android redesign, and replies stream from
 > whichever OpenRouter model you pick.
 
+## What's new in 2.3
+
+- **Skills are real.** Write reusable instruction packs (name + instructions),
+  toggle them on or off, and every enabled skill is folded into the system
+  prompt on each generation — after the global prompt, before a code session's.
+  They persist in `skills.json` on device. The old "Not in this local skin"
+  stub in the + menu is gone.
+- **Custom MCP connectors.** Connect any Streamable-HTTP MCP server (endpoint
+  URL + optional bearer token), list its tools, then tap a tool and run it with
+  a JSON-arguments dialog — the result is attached to your message like a file.
+  Sessions are kept across calls and re-initialized transparently when a server
+  expires them.
+- The Connectors row now reads "GitHub, Drive & MCP" instead of listing only
+  the first two.
+
 ## What's new in 2.2
 
 - **Streaming no longer flashes the screen.** Two causes fixed: message items
@@ -262,8 +277,8 @@ Copies sit in the [`APKs/`](APKs/) folder — every released version, oldest to
 newest, one per release going forward:
 
 ```bash
-adb install -r APKs/ClaudeSkin-2.2.apk          # release, minified
-adb install -r APKs/ClaudeSkin-2.2-debug.apk    # debug
+adb install -r APKs/ClaudeSkin-2.3.apk          # release, minified
+adb install -r APKs/ClaudeSkin-2.3-debug.apk    # debug
 ```
 
 Or copy the APK to the phone and open it (allow "install unknown apps" for your
@@ -296,10 +311,11 @@ export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 ./gradlew assembleDebug
 ```
 
-Verify with `./gradlew testDebugUnitTest lintDebug` (72 tests: Markdown parsing,
-request building for both wire protocols, catalog parsing and pricing, list and
-scroll logic, and Robolectric renders of every screen plus the paid-model
-confirmation). Build the release APK with `./gradlew assembleRelease`.
+Verify with `./gradlew testDebugUnitTest lintDebug` (84 tests: Markdown parsing,
+request building for both wire protocols, catalog parsing and pricing, connector
+and MCP wire parsing, skills prompting, list and scroll logic, and Robolectric
+renders of every screen plus the paid-model confirmation). Build the release APK
+with `./gradlew assembleRelease`.
 
 ## Project layout
 

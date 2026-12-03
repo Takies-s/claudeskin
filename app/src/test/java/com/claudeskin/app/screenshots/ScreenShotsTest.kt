@@ -408,6 +408,7 @@ class ScreenShotsTest {
                         onFiles = {},
                         onProjects = {},
                         onConnectors = {},
+                        onSkills = {},
                         onModel = {},
                         onUnavailable = {},
                     )

@@ -19,13 +19,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.InsertDriveFile
+import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.LinkOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.claudeskin.app.data.ConnectorEntry
 import com.claudeskin.app.data.ConnectorId
 import com.claudeskin.app.data.ConnectorRepo
+import com.claudeskin.app.data.McpTool
 import com.claudeskin.app.theme.ClaudeCream
 import com.claudeskin.app.theme.ClaudeDark
 import com.claudeskin.app.theme.ClaudeMuted
@@ -63,18 +67,21 @@ import kotlinx.coroutines.launch
 fun ClaudeConnectorsScreen(
     connectors: Map<ConnectorId, String>,
     onBack: () -> Unit,
-    onConnect: suspend (ConnectorId, String) -> String,
+    onConnect: suspend (ConnectorId, String, String) -> String,
     onDisconnect: (ConnectorId) -> Unit,
     githubRepos: suspend () -> List<ConnectorRepo>,
     githubTree: suspend (String, String) -> List<String>,
     githubFile: suspend (String, String, String) -> String?,
     driveFiles: suspend () -> List<ConnectorEntry>,
     driveFile: suspend (ConnectorEntry) -> String,
+    mcpTools: suspend () -> Pair<String?, List<McpTool>>,
+    mcpCall: suspend (String?, McpTool, String) -> String,
     onAttach: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf<ConnectorId?>(null) }
     var credential by remember { mutableStateOf("") }
+    var extra by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var repos by remember { mutableStateOf<List<ConnectorRepo>?>(null) }
@@ -82,6 +89,10 @@ fun ClaudeConnectorsScreen(
     var branch by remember { mutableStateOf("") }
     var paths by remember { mutableStateOf<List<String>?>(null) }
     var driveList by remember { mutableStateOf<List<ConnectorEntry>?>(null) }
+    var tools by remember { mutableStateOf<List<McpTool>?>(null) }
+    var toolSession by remember { mutableStateOf<String?>(null) }
+    var toolDialog by remember { mutableStateOf<McpTool?>(null) }
+    var toolArgs by remember { mutableStateOf("{}") }
 
     fun loadFor(id: ConnectorId) {
         scope.launch {
@@ -91,6 +102,11 @@ fun ClaudeConnectorsScreen(
                 when (id) {
                     ConnectorId.GitHub -> repos = githubRepos()
                     ConnectorId.GoogleDrive -> driveList = driveFiles()
+                    ConnectorId.Mcp -> {
+                        val (session, list) = mcpTools()
+                        toolSession = session
+                        tools = list
+                    }
                 }
             } catch (e: Exception) {
                 error = e.message
@@ -129,8 +145,8 @@ fun ClaudeConnectorsScreen(
             id == null -> {
                 item {
                     Text(
-                        text = "Attach your own files from GitHub or Google Drive. " +
-                            "Credentials stay on this device.",
+                        text = "Attach your own files from GitHub or Google Drive, or wire up any " +
+                            "custom MCP server. Credentials stay on this device.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = ClaudeMuted,
                         modifier = Modifier.padding(horizontal = 4.dp),
@@ -148,6 +164,7 @@ fun ClaudeConnectorsScreen(
                             onDisconnect(connector)
                             repos = null
                             driveList = null
+                            tools = null
                         },
                     )
                 }
@@ -158,7 +175,9 @@ fun ClaudeConnectorsScreen(
                     ConnectForm(
                         id = id,
                         credential = credential,
+                        extra = extra,
                         onCredentialChange = { credential = it },
+                        onExtraChange = { extra = it },
                         loading = loading,
                         error = error,
                         onConnect = {
@@ -166,7 +185,7 @@ fun ClaudeConnectorsScreen(
                                 loading = true
                                 error = null
                                 try {
-                                    onConnect(id, credential)
+                                    onConnect(id, credential, extra)
                                     loadFor(id)
                                 } catch (e: Exception) {
                                     error = e.message
@@ -268,7 +287,98 @@ fun ClaudeConnectorsScreen(
                     )
                 }
             }
+
+            id == ConnectorId.Mcp -> {
+                if (error != null) item { ErrorNote(error!!) }
+                if (loading && tools == null) item { LoadingNote() }
+                val list = tools.orEmpty()
+                if (list.isEmpty() && !loading && error == null) {
+                    item {
+                        Text(
+                            text = "This server didn't expose any tools.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ClaudeMuted,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                }
+                items(list, key = { it.name }) { tool ->
+                    ListRow(
+                        title = tool.name,
+                        subtitle = tool.description.ifBlank { tool.argsHint },
+                        icon = Icons.Outlined.Build,
+                        onClick = {
+                            toolArgs = "{}"
+                            toolDialog = tool
+                        },
+                    )
+                }
+            }
         }
+    }
+
+    toolDialog?.let { tool ->
+        AlertDialog(
+            onDismissRequest = { toolDialog = null },
+            title = { Text(text = tool.name, color = ClaudeDark) },
+            text = {
+                Column {
+                    if (tool.description.isNotBlank()) {
+                        Text(
+                            text = tool.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ClaudeMuted,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+                    Text(
+                        text = "Arguments (JSON) — expected: ${tool.argsHint}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ClaudeMuted,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = ClaudeSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        BasicTextField(
+                            value = toolArgs,
+                            onValueChange = { toolArgs = it },
+                            textStyle = MaterialTheme.typography.bodySmall.copy(color = ClaudeDark),
+                            cursorBrush = SolidColor(ClaudeOrange),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val args = toolArgs
+                    val session = toolSession
+                    toolDialog = null
+                    scope.launch {
+                        loading = true
+                        error = null
+                        try {
+                            onAttach(mcpCall(session, tool, args))
+                        } catch (e: Exception) {
+                            error = e.message
+                        } finally {
+                            loading = false
+                        }
+                    }
+                }) { Text(text = "Run", color = ClaudeOrange) }
+            },
+            dismissButton = {
+                TextButton(onClick = { toolDialog = null }) {
+                    Text(text = "Cancel", color = ClaudeMuted)
+                }
+            },
+            containerColor = ClaudeCream,
+        )
     }
 }
 
@@ -341,7 +451,9 @@ private fun ConnectorCard(
 private fun ConnectForm(
     id: ConnectorId,
     credential: String,
+    extra: String,
     onCredentialChange: (String) -> Unit,
+    onExtraChange: (String) -> Unit,
     loading: Boolean,
     error: String?,
     onConnect: () -> Unit,
@@ -356,6 +468,10 @@ private fun ConnectForm(
                 ConnectorId.GoogleDrive ->
                     "Paste a Google Drive OAuth access token with the drive.readonly scope. " +
                         "Tokens expire — connect again with a fresh one when that happens."
+
+                ConnectorId.Mcp ->
+                    "Paste the server's Streamable-HTTP endpoint (https://…/mcp). " +
+                        "An Authorization bearer token is optional."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = ClaudeMuted,
@@ -370,7 +486,7 @@ private fun ConnectForm(
                 value = credential,
                 onValueChange = onCredentialChange,
                 singleLine = true,
-                visualTransformation = CredentialVisualTransformation,
+                visualTransformation = if (id == ConnectorId.Mcp) VisualTransformation.None else CredentialVisualTransformation,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = ClaudeDark),
                 cursorBrush = SolidColor(ClaudeOrange),
                 modifier = Modifier
@@ -380,7 +496,11 @@ private fun ConnectForm(
                     Box {
                         if (credential.isEmpty()) {
                             Text(
-                                text = if (id == ConnectorId.GitHub) "ghp_…" else "ya29.…",
+                                text = when (id) {
+                                    ConnectorId.GitHub -> "ghp_…"
+                                    ConnectorId.GoogleDrive -> "ya29.…"
+                                    ConnectorId.Mcp -> "https://example.com/mcp"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = ClaudeMuted,
                             )
@@ -389,6 +509,38 @@ private fun ConnectForm(
                     }
                 },
             )
+        }
+        if (id == ConnectorId.Mcp) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color.White,
+                border = androidx.compose.foundation.BorderStroke(1.dp, ClaudeOutline),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                BasicTextField(
+                    value = extra,
+                    onValueChange = onExtraChange,
+                    singleLine = true,
+                    visualTransformation = CredentialVisualTransformation,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = ClaudeDark),
+                    cursorBrush = SolidColor(ClaudeOrange),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    decorationBox = { inner ->
+                        Box {
+                            if (extra.isEmpty()) {
+                                Text(
+                                    text = "Bearer token (optional)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ClaudeMuted,
+                                )
+                            }
+                            inner()
+                        }
+                    },
+                )
+            }
         }
         if (error != null) ErrorNote(error)
         Surface(
