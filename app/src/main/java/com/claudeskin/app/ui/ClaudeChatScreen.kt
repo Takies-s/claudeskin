@@ -199,7 +199,7 @@ fun MessageBubble(
                     .widthIn(max = 330.dp)
                     .background(
                         color = ClaudeBubbleUser,
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(26.dp),
                     )
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
