@@ -92,6 +92,7 @@ fun ClaudeApp() {
 
     val conversations by viewModel.conversations.collectAsState()
     val projects by viewModel.projects.collectAsState()
+    val activeProjectId by viewModel.activeProjectId.collectAsState()
     val activeId by viewModel.activeId.collectAsState()
     val messages by viewModel.messages.collectAsState()
     val generating by viewModel.generating.collectAsState()
@@ -301,6 +302,7 @@ fun ClaudeApp() {
                             onNotice = { notice(it) },
                             onOpenPlus = { plusOpen = true },
                             onRemoveAttachment = { viewModel.removeAttachment(it) },
+                            activeProjectName = projects.firstOrNull { it.id == activeProjectId }?.name,
                             onModelLongPress = { effortOpen = true },
                             activeSession = sessions.firstOrNull { it.id == activeSessionId }?.title,
                             onLeaveSession = { viewModel.leaveSession() },

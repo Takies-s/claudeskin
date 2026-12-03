@@ -132,6 +132,7 @@ fun ClaudeChatScreen(
     onOpenPlus: () -> Unit,
     onRemoveAttachment: (String) -> Unit,
     onModelLongPress: () -> Unit = {},
+    activeProjectName: String? = null,
     activeSession: String? = null,
     onLeaveSession: () -> Unit = {},
 ) {
@@ -346,6 +347,7 @@ fun ClaudeChatScreen(
                 onModelLongPress = onModelLongPress,
                 onRemoveAttachment = onRemoveAttachment,
                 onMicClick = { startVoice() },
+                activeProjectName = activeProjectName,
             )
 
             Text(
@@ -882,6 +884,7 @@ fun ClaudeComposer(
     onModelLongPress: () -> Unit = {},
     activeSession: String? = null,
     onLeaveSession: () -> Unit = {},
+    activeProjectName: String? = null,
 ) {
     val canSend = (value.trim().isNotEmpty() || attachments.isNotEmpty()) && !generating
     val compact = LocalConfiguration.current.screenWidthDp < 360
@@ -951,7 +954,11 @@ fun ClaudeComposer(
                     Box {
                         if (value.isEmpty()) {
                             Text(
-                                text = if (attachments.isEmpty()) "Chat with Claude…" else "Add a message",
+                                text = when {
+                                    attachments.isNotEmpty() -> "Add a message"
+                                    !activeProjectName.isNullOrBlank() -> "Chat with Claude in $activeProjectName…"
+                                    else -> "Chat with Claude…"
+                                },
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = ClaudeMuted,
                             )
