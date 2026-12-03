@@ -97,6 +97,8 @@ fun ClaudeApp() {
     val apiKey by viewModel.apiKey.collectAsState()
     val error by viewModel.error.collectAsState()
     val effort by viewModel.effort.collectAsState()
+    val sessions by viewModel.sessions.collectAsState()
+    val activeSessionId by viewModel.activeSessionId.collectAsState()
 
     var tab by remember { mutableStateOf(Tab.Chat) }
     var pushed by remember { mutableStateOf<Pushed?>(null) }
@@ -283,6 +285,8 @@ fun ClaudeApp() {
                             onOpenPlus = { plusOpen = true },
                             onRemoveAttachment = { viewModel.removeAttachment(it) },
                             onModelLongPress = { effortOpen = true },
+                            activeSession = sessions.firstOrNull { it.id == activeSessionId }?.title,
+                            onLeaveSession = { viewModel.leaveSession() },
                         )
 
                         Tab.Projects -> ClaudeProjectsScreen(
@@ -299,14 +303,22 @@ fun ClaudeApp() {
                         )
 
                         Tab.Code -> ClaudeCodeScreen(
+                            sessions = sessions,
                             conversations = conversations,
-                            onOpenChat = { id ->
-                                viewModel.selectChat(id)
+                            onCreateSession = { title, repo, branch ->
+                                viewModel.createSession(title, repo, branch)?.let {
+                                    viewModel.openSession(it.id)
+                                    goTo(Tab.Chat)
+                                }
+                            },
+                            onOpenSession = { id ->
+                                viewModel.openSession(id)
                                 goTo(Tab.Chat)
                             },
-                            onStartCodingChat = {
-                                viewModel.newChat()
-                                viewModel.updateInput("Let's work on some code. Here's what I'm building: ")
+                            onRenameSession = { id, title -> viewModel.renameSession(id, title) },
+                            onDeleteSession = { id -> viewModel.deleteSession(id) },
+                            onOpenChat = { id ->
+                                viewModel.selectChat(id)
                                 goTo(Tab.Chat)
                             },
                         )

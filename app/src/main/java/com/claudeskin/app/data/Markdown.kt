@@ -309,6 +309,7 @@ data class Artifact(
     val language: String?,
     val code: String,
     val index: Int,
+    val conversationUpdatedAt: Long = 0L,
 )
 
 fun artifactsOf(conversations: List<Conversation>): List<Artifact> = buildList {
@@ -326,10 +327,11 @@ fun artifactsOf(conversations: List<Conversation>): List<Artifact> = buildList {
                                 language = block.language,
                                 code = block.code,
                                 index = index,
+                                conversationUpdatedAt = convo.updatedAt,
                             ),
                         )
                     }
                 }
         }
     }
-}
+}.sortedByDescending { it.conversationUpdatedAt }

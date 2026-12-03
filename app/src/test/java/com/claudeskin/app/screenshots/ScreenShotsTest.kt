@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import com.claudeskin.app.data.ChatMessage
+import com.claudeskin.app.data.CodeSession
 import com.claudeskin.app.data.Conversation
 import com.claudeskin.app.data.OpenRouterModel
 import com.claudeskin.app.data.Project
@@ -259,9 +260,26 @@ class ScreenShotsTest {
         rule.setContent {
             ClaudeTheme {
                 ClaudeCodeScreen(
+                    sessions = listOf(
+                        CodeSession(
+                            id = "s1",
+                            title = "Fix onboarding crash",
+                            repo = "takies/claudeskin",
+                            branch = "fix/onboarding",
+                        ),
+                        CodeSession(
+                            id = "s2",
+                            title = "Artifact parser",
+                            repo = "takies/claudeskin",
+                            branch = "main",
+                        ),
+                    ),
                     conversations = conversations,
+                    onCreateSession = { _, _, _ -> },
+                    onOpenSession = {},
+                    onRenameSession = { _, _ -> },
+                    onDeleteSession = {},
                     onOpenChat = {},
-                    onStartCodingChat = {},
                 )
             }
         }
@@ -371,5 +389,67 @@ class ScreenShotsTest {
         val composer = rule.onNodeWithText("Chat with Claude").fetchSemanticsNode().boundsInRoot
         println("COMPOSER ${composer.left.toInt()},${composer.top.toInt()},${composer.right.toInt()},${composer.bottom.toInt()}")
         check(composer.bottom <= tabs.first().top) { "composer overlaps the tab bar" }
+    }
+
+    @Test
+    fun artifactsWithPages() {
+        val withPage = listOf(
+            Conversation(
+                id = "c3",
+                title = "Landing page",
+                updatedAt = System.currentTimeMillis(),
+                messages = listOf(
+                    ChatMessage(
+                        id = "m4",
+                        role = "assistant",
+                        content = """
+                            Here's a page:
+
+                            ```html
+                            <!-- Pricing page -->
+                            <!doctype html>
+                            <html><body><h1>Pricing</h1><p>Simple plans.</p></body></html>
+                            ```
+
+                            And the query:
+
+                            ```sql
+                            select plan, count(*) from subscriptions group by plan;
+                            ```
+                        """.trimIndent(),
+                        modelId = model.id,
+                    ),
+                ),
+            ),
+        ) + conversations
+        rule.setContent {
+            ClaudeTheme {
+                ClaudeArtifactsScreen(
+                    conversations = withPage,
+                    onOpenConversation = {},
+                )
+            }
+        }
+        shot("artifacts-pages")
+    }
+
+    @Test
+    fun artifactFiltersStayOnScreen() {
+        rule.setContent {
+            ClaudeTheme {
+                ClaudeArtifactsScreen(
+                    conversations = conversations,
+                    onOpenConversation = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+        val root = rule.onRoot().fetchSemanticsNode().size
+        listOf("All", "Text").forEach { label ->
+            val b = rule.onNodeWithText(label, substring = true).fetchSemanticsNode().boundsInRoot
+            println("FILTER $label ${b.left.toInt()},${b.top.toInt()},${b.right.toInt()},${b.bottom.toInt()}")
+            check(b.right <= root.width) { "$label chip overflows: $b" }
+            check(b.bottom <= root.height) { "$label chip below the fold: $b" }
+        }
     }
 }

@@ -8,6 +8,26 @@ with a real backend: **your own OpenRouter API key**.
 > follows Anthropic's November 2026 Android redesign, and replies stream from
 > whichever OpenRouter model you pick.
 
+## What's new in 1.5
+
+- **Artifacts, finished.** Every code block from every chat, split into four kinds
+  (Web, Code, Data, Text) with filter chips that carry live counts and a search
+  field that matches the title, the chat name, the language or the code itself.
+- **Artifact preview** — full-screen viewer with a Preview/Code toggle. HTML and
+  SVG render in a locked-down `WebView` (JavaScript, file and content access all
+  off); everything else falls back to a styled document body. Copy, Share and Chat
+  sit in the viewer header.
+- **Inline artifact chips** in chat under each finished reply, opening the same
+  viewer without leaving the conversation.
+- **Code tab is session-based now** — create a session with a title, repo and
+  branch; each card shows those as chips and offers Continue chat / Start session,
+  with rename and delete in the overflow. Sessions persist in `code_sessions.json`,
+  the first message of a session chat gets a preamble describing the repo and
+  branch, and a session chip with Leave appears above the composer while you are
+  inside one.
+- **Artifact ordering** follows the newest chat, so the list matches what you just
+  made.
+
 ## What's new in 1.4
 
 - **Four-tab bottom bar** (Chat, Projects, Code, Artifacts) in a floating
@@ -42,12 +62,12 @@ with a real backend: **your own OpenRouter API key**.
 - **Voice mode** — `SpeechRecognizer` sheet with live partials; the result lands
   in the composer.
 - **Projects** — create, rename, delete, and keep chats inside a project.
-- **Artifacts** — code blocks collected across chats, with a viewer, copy, share
-  and jump-to-source.
+- **Artifacts** — code blocks collected across chats, split by kind, searchable,
+  with a sandboxed preview, copy, share and jump-to-source.
 - **Chat management** — search across titles and message text, day-grouped
   recents, long-press to rename or delete, drafts preserved when switching chats.
-- **Code tab** — honest about device sessions needing Anthropic's cloud; offers a
-  coding chat and lists chats that contain code.
+- **Code tab** — named sessions with a repo and branch, openable as a chat, plus
+  loose code chats; honest that on-device sessions need Anthropic's cloud.
 - **Model picker** — searchable bottom sheet over the full OpenRouter catalog
   (`GET /api/v1/models`, text-output models only). Anthropic models pinned first,
   provider, context length and free badges, checkmark on the active model.
@@ -67,10 +87,10 @@ The prebuilt debug APK is at:
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
-A byte-identical copy sits at `ClaudeSkin-1.4.apk` in the repo root:
+A byte-identical copy sits at `ClaudeSkin-1.5.apk` in the repo root:
 
 ```bash
-adb install -r ClaudeSkin-1.4.apk
+adb install -r ClaudeSkin-1.5.apk
 ```
 
 Or copy the APK to the phone and open it (allow "install unknown apps" for your
@@ -153,7 +173,7 @@ references/                    reference library + manifest (not packaged)
 `references/` holds 280 screenshots (App Store/Google Play localized listings,
 Anthropic press, SaaS-UI, AppsScreens, Aptoide, Uiland) plus 144 frames from six
 public walkthrough videos. See `references/README.md` for counts, sources, sampled
-colors and the UI facts the build targets. The 1.4 navigation and motion work also
+colors and the UI facts the build targets. The 1.4 navigation and motion work, and the 1.5 artifacts/code work, also
 draws on Material 3 Expressive motion guidance
 (<https://m3.material.io/styles/motion/overview/specs>) and coverage of the
 November 2026 redesign

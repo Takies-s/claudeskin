@@ -9,6 +9,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.claudeskin.app.data.Attachment
 import com.claudeskin.app.data.ChatMessage
+import com.claudeskin.app.data.CodeSession
+import com.claudeskin.app.data.sessionPreamble
 import com.claudeskin.app.data.ChatTurn
 import com.claudeskin.app.data.Conversation
 import com.claudeskin.app.data.MediaStore
@@ -37,12 +39,19 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     private val gson: Gson = GsonBuilder().setPrettyPrinting().create()
     private val chatsFile = File(application.filesDir, "conversations.json")
     private val projectsFile = File(application.filesDir, "projects.json")
+    private val sessionsFile = File(application.filesDir, "code_sessions.json")
 
     private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
     val conversations: StateFlow<List<Conversation>> = _conversations.asStateFlow()
 
     private val _projects = MutableStateFlow<List<Project>>(emptyList())
     val projects: StateFlow<List<Project>> = _projects.asStateFlow()
+
+    private val _sessions = MutableStateFlow<List<CodeSession>>(emptyList())
+    val sessions: StateFlow<List<CodeSession>> = _sessions.asStateFlow()
+
+    private val _activeSessionId = MutableStateFlow<String?>(null)
+    val activeSessionId: StateFlow<String?> = _activeSessionId.asStateFlow()
 
     private val _activeId = MutableStateFlow<String?>(null)
     val activeId: StateFlow<String?> = _activeId.asStateFlow()
@@ -93,6 +102,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
             Effort.valueOf(prefs.getString(PREF_EFFORT, Effort.Medium.name) ?: Effort.Medium.name)
         }.getOrDefault(Effort.Medium)
         loadProjects()
+        loadSessions()
         loadChats()
         refreshModels()
     }
@@ -127,6 +137,89 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         } catch (_: Exception) {
             _projects.value = emptyList()
         }
+    }
+
+    private fun loadSessions() {
+        try {
+            if (sessionsFile.exists()) {
+                val type = object : TypeToken<List<CodeSession>>() {}.type
+                _sessions.value = gson.fromJson(sessionsFile.readText(), type) ?: emptyList()
+            }
+        } catch (_: Exception) {
+            _sessions.value = emptyList()
+        }
+    }
+
+    private fun saveSessions() {
+        try {
+            sessionsFile.writeText(gson.toJson(_sessions.value))
+        } catch (_: Exception) {
+        }
+    }
+
+    // ---------- code sessions ----------
+
+    fun createSession(title: String, repo: String, branch: String): CodeSession? {
+        val name = title.trim()
+        if (name.isBlank()) return null
+        val session = CodeSession(
+            id = UUID.randomUUID().toString(),
+            title = name,
+            repo = repo.trim(),
+            branch = branch.trim().ifBlank { "main" },
+        )
+        _sessions.update { listOf(session) + it }
+        saveSessions()
+        return session
+    }
+
+    fun renameSession(id: String, title: String) {
+        val name = title.trim()
+        if (name.isBlank()) return
+        _sessions.update { list ->
+            list.map {
+                if (it.id == id) it.copy(title = name, updatedAt = System.currentTimeMillis()) else it
+            }
+        }
+        saveSessions()
+    }
+
+    fun deleteSession(id: String) {
+        _sessions.update { list -> list.filterNot { it.id == id } }
+        if (_activeSessionId.value == id) _activeSessionId.value = null
+        saveSessions()
+    }
+
+    /** Opens the session's chat, creating one seeded with its context when needed. */
+    fun openSession(id: String) {
+        val session = _sessions.value.firstOrNull { it.id == id } ?: return
+        _activeSessionId.value = id
+        val convoId = session.conversationId
+        val convo = convoId?.let { cid -> _conversations.value.firstOrNull { it.id == cid } }
+        if (convo != null) {
+            selectChat(convo.id)
+        } else {
+            newChat()
+            _input.value = sessionPreamble(session)
+        }
+    }
+
+    fun leaveSession() {
+        _activeSessionId.value = null
+    }
+
+    private fun linkSessionToConversation(conversationId: String) {
+        val sessionId = _activeSessionId.value ?: return
+        _sessions.update { list ->
+            list.map {
+                if (it.id == sessionId) {
+                    it.copy(conversationId = conversationId, updatedAt = System.currentTimeMillis())
+                } else {
+                    it
+                }
+            }
+        }
+        saveSessions()
     }
 
     private fun saveChats() {
@@ -399,6 +492,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
             )
             _conversations.update { it + convo }
             _activeId.value = convo.id
+            linkSessionToConversation(convo.id)
             drafts.remove(draftKey())
         }
 

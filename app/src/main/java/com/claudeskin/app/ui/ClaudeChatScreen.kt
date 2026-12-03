@@ -20,6 +20,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +54,9 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -120,6 +125,8 @@ fun ClaudeChatScreen(
     onOpenPlus: () -> Unit,
     onRemoveAttachment: (String) -> Unit,
     onModelLongPress: () -> Unit = {},
+    activeSession: String? = null,
+    onLeaveSession: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
@@ -127,6 +134,7 @@ fun ClaudeChatScreen(
 
     var voiceOpen by remember { mutableStateOf(false) }
     var showImage by remember { mutableStateOf<Attachment?>(null) }
+    var showArtifact by remember { mutableStateOf<com.claudeskin.app.data.ArtifactContent?>(null) }
 
     val micPermission = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -228,6 +236,7 @@ fun ClaudeChatScreen(
                                     onRetry = onRetry,
                                     onChooseModel = onModelClick,
                                     onImageClick = { showImage = it },
+                                    onOpenArtifact = { showArtifact = it },
                                 )
                             }
                         }
@@ -272,6 +281,48 @@ fun ClaudeChatScreen(
                             )
                         }
                     }
+                }
+            }
+
+            if (activeSession != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Surface(shape = CircleShape, color = ClaudeSurfaceVariant) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Terminal,
+                                contentDescription = null,
+                                tint = ClaudeDark,
+                                modifier = Modifier.size(12.dp),
+                            )
+                            Text(
+                                text = activeSession,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ClaudeDark,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 220.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Leave",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ClaudeMuted,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onLeaveSession)
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                    )
                 }
             }
 
@@ -322,6 +373,49 @@ fun ClaudeChatScreen(
             onDismiss = { showImage = null },
         )
     }
+
+    showArtifact?.let { snippet ->
+        ArtifactViewer(
+            content = snippet,
+            onDismiss = { showArtifact = null },
+        )
+    }
+}
+
+@Composable
+private fun ArtifactChip(
+    snippet: com.claudeskin.app.data.ArtifactContent,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = CircleShape,
+        color = Color.White,
+        border = BorderStroke(1.dp, ClaudeOutline),
+        modifier = Modifier
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = if (snippet.isPreviewable) Icons.Outlined.Visibility else Icons.Outlined.Code,
+                contentDescription = null,
+                tint = ClaudeDark,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = snippet.title,
+                style = MaterialTheme.typography.labelMedium,
+                color = ClaudeDark,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 190.dp),
+            )
+        }
+    }
 }
 
 @Composable
@@ -331,6 +425,7 @@ fun MessageBubble(
     onRetry: (String) -> Unit = {},
     onChooseModel: () -> Unit = {},
     onImageClick: (Attachment) -> Unit = {},
+    onOpenArtifact: (com.claudeskin.app.data.ArtifactContent) -> Unit = {},
 ) {
     if (message.role == "user") {
         Column(
@@ -375,6 +470,24 @@ fun MessageBubble(
         ) {
             if (message.content.isNotBlank()) {
                 MarkdownMessage(content = message.content)
+            }
+            if (!streaming) {
+                val snippets = remember(message.content) {
+                    com.claudeskin.app.data.snippetsOf(message.content)
+                }
+                if (snippets.isNotEmpty()) {
+                    Spacer(modifier = Modifier.size(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        snippets.forEach { snippet ->
+                            ArtifactChip(snippet = snippet, onClick = { onOpenArtifact(snippet) })
+                        }
+                    }
+                }
             }
             if (streaming && message.content.isNotBlank()) {
                 Spacer(modifier = Modifier.size(6.dp))
@@ -734,6 +847,8 @@ fun ClaudeComposer(
     onRemoveAttachment: (String) -> Unit,
     onMicClick: () -> Unit,
     onModelLongPress: () -> Unit = {},
+    activeSession: String? = null,
+    onLeaveSession: () -> Unit = {},
 ) {
     val canSend = (value.trim().isNotEmpty() || attachments.isNotEmpty()) && !generating
     val compact = LocalConfiguration.current.screenWidthDp < 360
