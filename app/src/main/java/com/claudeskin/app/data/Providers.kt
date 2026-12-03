@@ -25,6 +25,8 @@ enum class Provider(
     val billsAccount: Boolean = false,
     val supportsEffort: Boolean = false,
     val allowsCustomBaseUrl: Boolean = false,
+    /** False when the vendor has no listable catalog (Perplexity ships fixed Sonar models). */
+    val hasModelCatalog: Boolean = true,
 ) {
     OpenRouter(
         id = "openrouter",
@@ -181,6 +183,34 @@ enum class Provider(
         keyPrefix = "",
         keyUrl = "https://cloud.sambanova.ai",
         blurb = "Fast open-model inference on SambaNova's RDU stack.",
+    ),
+    Perplexity(
+        id = "perplexity",
+        label = "Perplexity",
+        defaultBaseUrl = "https://api.perplexity.ai",
+        defaultModel = "sonar",
+        keyPrefix = "pplx-",
+        keyUrl = "https://www.perplexity.ai/settings/api",
+        blurb = "Sonar models that search the live web and cite sources.",
+        hasModelCatalog = false,
+    ),
+    Zai(
+        id = "zai",
+        label = "Z.ai (GLM)",
+        defaultBaseUrl = "https://api.z.ai/api/paas/v4",
+        defaultModel = "glm-4.6",
+        keyPrefix = "",
+        keyUrl = "https://z.ai/manage-apikey/apikey-list",
+        blurb = "Zhipu's GLM family through Z.ai's OpenAI-compatible endpoint.",
+    ),
+    DeepInfra(
+        id = "deepinfra",
+        label = "DeepInfra",
+        defaultBaseUrl = "https://api.deepinfra.com/v1/openai",
+        defaultModel = "deepseek-ai/DeepSeek-V3.1",
+        keyPrefix = "",
+        keyUrl = "https://deepinfra.com/dash/api_keys",
+        blurb = "Cheap serverless hosting for open and Claude models.",
     ),
     Ollama(
         id = "ollama",

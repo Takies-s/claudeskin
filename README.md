@@ -3,11 +3,34 @@
 An Android app that reproduces **Claude's Material 3 Expressive Android skin** —
 bottom tab bar, composer, model wheel, sidebar, Projects, Code and Artifacts —
 with a real backend: **your own key for OpenRouter, Anthropic, OpenAI, Gemini,
-Groq, Mistral, DeepSeek, xAI, Together, Ollama or any OpenAI-compatible server**.
+Groq, Mistral, DeepSeek, xAI, Together, Perplexity, Z.ai, DeepInfra, Ollama or
+any OpenAI-compatible server**.
 
 > The product layer is fake (no Anthropic account, no subscription). The interface
 > follows Anthropic's November 2026 Android redesign, and replies stream from
 > whichever OpenRouter model you pick.
+
+## What's new in 2.0
+
+Code sessions finally work like a coding workspace, and three more vendors are
+one key away.
+
+- **Code mode works.** A session's repo, branch and new **standing instructions**
+  no longer get dropped into the composer — they are sent as a **system prompt
+  with every message** in the session's chat, like a per-session CLAUDE.md. The
+  prompt tells the model to answer like a coding partner: complete runnable code
+  in fenced blocks, minimal edits, honest about what it can't see.
+- **Sessions stay attached.** Opening a session creates or reopens its linked
+  chat; starting a new chat or picking another conversation cleanly leaves the
+  session, and re-selecting a session's chat restores it (the session chip above
+  the composer shows repo and branch again).
+- **Instructions are editable** from the session's overflow menu, and the
+  new-session dialog takes them up front (stack, conventions, what to focus on).
+- **Three more providers** (22 total): **Perplexity** (Sonar models that search
+  the live web and cite sources; fixed model list, no catalog call), **Z.ai**
+  (Zhipu's GLM family) and **DeepInfra** (cheap serverless open models plus
+  Claude models) — all through the OpenAI-compatible surface, keys and defaults
+  remembered per provider as before.
 
 ## What's new in 1.9
 
@@ -207,8 +230,8 @@ Two builds are produced:
 Copies sit in the repo root:
 
 ```bash
-adb install -r ClaudeSkin-1.9.apk          # release, minified
-adb install -r ClaudeSkin-1.9-debug.apk    # debug
+adb install -r ClaudeSkin-2.0.apk          # release, minified
+adb install -r ClaudeSkin-2.0-debug.apk    # debug
 ```
 
 Or copy the APK to the phone and open it (allow "install unknown apps" for your
@@ -241,7 +264,7 @@ export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 ./gradlew assembleDebug
 ```
 
-Verify with `./gradlew testDebugUnitTest lintDebug` (67 tests: Markdown parsing,
+Verify with `./gradlew testDebugUnitTest lintDebug` (68 tests: Markdown parsing,
 request building for both wire protocols, catalog parsing and pricing, list and
 scroll logic, and Robolectric renders of every screen plus the paid-model
 confirmation). Build the release APK with `./gradlew assembleRelease`.

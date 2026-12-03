@@ -302,7 +302,14 @@ fun ClaudeApp() {
                             onOpenPlus = { plusOpen = true },
                             onRemoveAttachment = { viewModel.removeAttachment(it) },
                             onModelLongPress = { effortOpen = true },
-                            activeSession = sessions.firstOrNull { it.id == activeSessionId }?.title,
+                            activeSession = sessions.firstOrNull { it.id == activeSessionId }
+                                ?.let { session ->
+                                    listOfNotNull(
+                                        session.title.ifBlank { null },
+                                        session.repo.ifBlank { null },
+                                        session.branch.takeIf { it.isNotBlank() && it != "main" },
+                                    ).joinToString(" · ")
+                                },
                             onLeaveSession = { viewModel.leaveSession() },
                             returning = conversations.isNotEmpty(),
                             effortLabel = effort.label,
@@ -326,8 +333,8 @@ fun ClaudeApp() {
                         Tab.Code -> ClaudeCodeScreen(
                             sessions = sessions,
                             conversations = conversations,
-                            onCreateSession = { title, repo, branch ->
-                                viewModel.createSession(title, repo, branch)?.let {
+                            onCreateSession = { title, repo, branch, instructions ->
+                                viewModel.createSession(title, repo, branch, instructions)?.let {
                                     viewModel.openSession(it.id)
                                     goTo(Tab.Chat)
                                 }
@@ -338,6 +345,7 @@ fun ClaudeApp() {
                             },
                             onRenameSession = { id, title -> viewModel.renameSession(id, title) },
                             onDeleteSession = { id -> viewModel.deleteSession(id) },
+                            onEditInstructions = { id, text -> viewModel.editInstructions(id, text) },
                             onOpenChat = { id ->
                                 viewModel.selectChat(id)
                                 goTo(Tab.Chat)

@@ -385,10 +385,11 @@ class ScreenShotsTest {
                         ),
                     ),
                     conversations = conversations,
-                    onCreateSession = { _, _, _ -> },
+                    onCreateSession = { _, _, _, _ -> },
                     onOpenSession = {},
                     onRenameSession = { _, _ -> },
                     onDeleteSession = {},
+                    onEditInstructions = { _, _ -> },
                     onOpenChat = {},
                 )
             }

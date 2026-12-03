@@ -10,7 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.claudeskin.app.data.Attachment
 import com.claudeskin.app.data.ChatMessage
 import com.claudeskin.app.data.CodeSession
-import com.claudeskin.app.data.sessionPreamble
+import com.claudeskin.app.data.sessionSystemPrompt
 import com.claudeskin.app.data.ChatTurn
 import com.claudeskin.app.data.Conversation
 import com.claudeskin.app.data.MediaStore
@@ -172,7 +172,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
 
     // ---------- code sessions ----------
 
-    fun createSession(title: String, repo: String, branch: String): CodeSession? {
+    fun createSession(title: String, repo: String, branch: String, instructions: String): CodeSession? {
         val name = title.trim()
         if (name.isBlank()) return null
         val session = CodeSession(
@@ -180,6 +180,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
             title = name,
             repo = repo.trim(),
             branch = branch.trim().ifBlank { "main" },
+            instructions = instructions.trim().ifBlank { null },
         )
         _sessions.update { listOf(session) + it }
         saveSessions()
@@ -203,7 +204,20 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         saveSessions()
     }
 
-    /** Opens the session's chat, creating one seeded with its context when needed. */
+    fun editInstructions(id: String, text: String) {
+        _sessions.update { list ->
+            list.map {
+                if (it.id == id) {
+                    it.copy(instructions = text.trim().ifBlank { null }, updatedAt = System.currentTimeMillis())
+                } else {
+                    it
+                }
+            }
+        }
+        saveSessions()
+    }
+
+    /** Opens the session's chat, creating one linked to the session when needed. */
     fun openSession(id: String) {
         val session = _sessions.value.firstOrNull { it.id == id } ?: return
         _activeSessionId.value = id
@@ -213,7 +227,6 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
             selectChat(convo.id)
         } else {
             newChat()
-            _input.value = sessionPreamble(session)
         }
     }
 
@@ -256,6 +269,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         if (generating.value) stopGenerating()
         _activeId.value = null
         _activeProjectId.value = projectId
+        _activeSessionId.value = null
         _messages.value = emptyList()
         _input.value = drafts[draftKey()] ?: ""
     }
@@ -266,6 +280,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         val convo = _conversations.value.firstOrNull { it.id == convoId } ?: return
         _activeId.value = convoId
         _activeProjectId.value = convo.projectId
+        _activeSessionId.value = _sessions.value.firstOrNull { it.conversationId == convoId }?.id
         _messages.value = convo.messages
         _input.value = drafts[draftKey()] ?: ""
     }
@@ -504,6 +519,11 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
             _models.value = emptyList()
             return
         }
+        if (!provider.hasModelCatalog) {
+            _models.value = emptyList()
+            catalogStale = false
+            return
+        }
         if (catalogLoading) return
         catalogLoading = true
         viewModelScope.launch {
@@ -686,11 +706,13 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
                 return@launch
             }
             if (generationId != assistantMsg.id) return@launch
+            val session = _sessions.value.firstOrNull { it.id == _activeSessionId.value }
+            val payload = session?.let { listOf(ChatTurn("system", sessionSystemPrompt(it))) + turns } ?: turns
 
             activeCall = OpenRouter.streamChat(
                 _apiKey.value,
                 modelId,
-                turns,
+                payload,
                 effort = _effort.value.name.lowercase(),
                 provider = _provider.value,
                 baseUrl = _baseUrl.value,
