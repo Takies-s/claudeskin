@@ -32,8 +32,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.ArtTrack
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Search
@@ -180,6 +182,22 @@ fun ClaudeDrawer(
                     onClick = {
                         onClose()
                         onUnavailable("Cowork needs an Anthropic workspace — not available in a local skin.")
+                    },
+                )
+                ClaudeDrawerItem(
+                    icon = Icons.Outlined.AutoAwesome,
+                    label = "Skills",
+                    onClick = {
+                        onClose()
+                        onUnavailable("Skills are Anthropic-account content — not available in a local skin.")
+                    },
+                )
+                ClaudeDrawerItem(
+                    icon = Icons.Outlined.Extension,
+                    label = "Connectors",
+                    onClick = {
+                        onClose()
+                        onUnavailable("Connectors link third-party accounts to Anthropic — not available in a local skin.")
                     },
                 )
 
