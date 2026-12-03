@@ -10,6 +10,15 @@ any OpenAI-compatible server**.
 > follows Anthropic's November 2026 Android redesign, and replies stream from
 > whichever OpenRouter model you pick.
 
+## What's new in 2.2
+
+- **Streaming no longer flashes the screen.** Two causes fixed: message items
+  animated their placement with a bouncy spring on every token while the reply
+  grew and the list scrolled (now only fade in/out remain), and the stream used
+  to mirror every token into the conversations list, recomposing the whole
+  shell dozens of times a second (now throttled to ~2.5×/second — the chat
+  itself still types token-by-token, and the final state is always saved).
+
 ## What's new in 2.1
 
 **Connectors are real**, and the shell stops fighting itself.
@@ -252,8 +261,8 @@ Two builds are produced:
 Copies sit in the repo root:
 
 ```bash
-adb install -r ClaudeSkin-2.1.apk          # release, minified
-adb install -r ClaudeSkin-2.1-debug.apk    # debug
+adb install -r ClaudeSkin-2.2.apk          # release, minified
+adb install -r ClaudeSkin-2.2-debug.apk    # debug
 ```
 
 Or copy the APK to the phone and open it (allow "install unknown apps" for your

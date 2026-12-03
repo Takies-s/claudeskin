@@ -225,10 +225,13 @@ fun ClaudeChatScreen(
                             !message.isError &&
                             generating &&
                             isLast
+                        // Placement is intentionally not animated: the streaming
+                        // reply grows every token, and a placement spring under a
+                        // per-token scroll reads as the whole screen flashing.
                         Box(
                             modifier = Modifier.animateItem(
                                 fadeInSpec = ClaudeMotion.effects(),
-                                placementSpec = ClaudeMotion.spatial(),
+                                placementSpec = null,
                                 fadeOutSpec = ClaudeMotion.fastEffects(),
                             ),
                         ) {

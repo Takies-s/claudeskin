@@ -113,6 +113,9 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     private var catalogLoading = false
     private var catalogStale = true
 
+    /** The conversations list is mirrored at most this often while streaming. */
+    private var lastConversationSyncAt = 0L
+
     /** Unsent text survives switching chats during this session. */
     private val drafts = mutableMapOf<String, String>()
 
@@ -824,7 +827,14 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
                                 if (it.id == assistantMsg.id) it.copy(content = it.content + token) else it
                             }
                         }
-                        syncActiveConversation()
+                        // Mirroring every token into the conversations list
+                        // recomposes the whole shell; the chat screen reads
+                        // _messages, so a throttled mirror is enough.
+                        val now = System.currentTimeMillis()
+                        if (now - lastConversationSyncAt >= CONVERSATION_SYNC_INTERVAL_MS) {
+                            lastConversationSyncAt = now
+                            syncActiveConversation()
+                        }
                     }
 
                     override fun onComplete() {
@@ -864,6 +874,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
             generationId = null
             activeCall = null
             _generating.value = false
+            lastConversationSyncAt = 0L
         }
     }
 
@@ -971,5 +982,8 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         const val PREF_EFFORT = "reasoning_effort"
         const val PREF_RESPONSE_SERIF = "response_serif"
         const val PREF_SYSTEM_PROMPT = "system_prompt"
+
+        /** Streaming replies mirror into the conversations list at most this fast. */
+        const val CONVERSATION_SYNC_INTERVAL_MS = 400L
     }
 }
