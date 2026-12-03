@@ -608,10 +608,10 @@ fun ClaudeOverflowMenu(
     ) {
         AnimatedVisibility(
             visible = shown,
-            enter = fadeIn(animationSpec = tween(110)) +
+            enter = fadeIn(animationSpec = ClaudeMotion.menuFade) +
                 scaleIn(
-                    animationSpec = tween(130),
-                    initialScale = 0.93f,
+                    animationSpec = ClaudeMotion.enter(),
+                    initialScale = 0.9f,
                     transformOrigin = TransformOrigin(1f, 0f),
                 ),
         ) {

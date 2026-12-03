@@ -1,5 +1,6 @@
 package com.claudeskin.app.ui
 
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -37,4 +38,13 @@ object ClaudeMotion {
 
     /** Content cross-fades read best with a short, non-bouncy tween. */
     fun fade(): FiniteAnimationSpec<Float> = tween(durationMillis = 180)
+
+    /** Mirror of the reference app's decelerate_interpolator (res/anim enter sets). */
+    val decelerate: Easing = Easing { fraction -> 1f - (1f - fraction) * (1f - fraction) }
+
+    /** Enter spec for anchored surfaces (menus, sheets): scale 0.9→1.0, decelerate. */
+    fun <T> enter(durationMillis: Int = 200): FiniteAnimationSpec<T> =
+        tween(durationMillis = durationMillis, easing = decelerate)
+
+    val menuFade: FiniteAnimationSpec<Float> = tween(durationMillis = 166, easing = decelerate)
 }
