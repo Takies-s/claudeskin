@@ -211,6 +211,7 @@ private fun TableRow(cells: List<List<MdSpan>>, columns: Int, header: Boolean) {
 private fun CodeCard(language: String?, code: String) {
     val clipboard = LocalClipboardManager.current
     var copied by remember(code) { mutableStateOf(false) }
+    val highlighted = remember(language, code) { highlightCode(language, code) }
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = ClaudeSurfaceVariant,
@@ -248,7 +249,7 @@ private fun CodeCard(language: String?, code: String) {
                     .horizontalScroll(rememberScrollState()),
             ) {
                 Text(
-                    text = code,
+                    text = highlighted,
                     style = TextStyle(
                         fontFamily = ClaudeMono,
                         fontSize = 13.sp,
@@ -261,6 +262,176 @@ private fun CodeCard(language: String?, code: String) {
         }
     }
 }
+
+// ---------- code highlighting ----------
+// The real app ships per-language grammars (assets/peghl/*.peg); this compact
+// tokenizer covers the common families (C-like, JS/TS, Python, shell, SQL).
+
+private enum class LangFamily { CLike, JavaScript, Python, Shell, SQL, Other }
+
+private val CodeCommentStyle = SpanStyle(color = Color(0xFF8A857B), fontStyle = FontStyle.Italic)
+private val CodeStringStyle = SpanStyle(color = Color(0xFF4C7A5B))
+private val CodeNumberStyle = SpanStyle(color = Color(0xFF7A5CB4))
+private val CodeKeywordStyle = SpanStyle(color = Color(0xFFB4563F))
+private val CodeFunctionStyle = SpanStyle(color = Color(0xFF2F6FA8))
+
+private val CLikeKeywords = setOf(
+    "abstract", "as", "assert", "async", "await", "bool", "boolean", "break", "case", "catch",
+    "char", "class", "const", "constexpr", "continue", "default", "defer", "do", "double", "else",
+    "enum", "export", "extends", "extern", "false", "final", "finally", "float", "fn", "for",
+    "fun", "func", "if", "impl", "implements", "import", "in", "inline", "instanceof", "int",
+    "interface", "internal", "is", "let", "long", "match", "mod", "mut", "namespace", "new",
+    "nil", "none", "null", "object", "open", "operator", "override", "package", "private",
+    "protected", "public", "pub", "readonly", "ref", "return", "sealed", "self", "short",
+    "sizeof", "static", "struct", "super", "switch", "this", "throw", "throws", "trait",
+    "true", "try", "type", "typedef", "union", "use", "val", "var", "virtual", "void",
+    "volatile", "when", "where", "while", "with", "yield",
+)
+
+private val JsKeywords = setOf(
+    "as", "async", "await", "break", "case", "catch", "class", "const", "continue", "debugger",
+    "default", "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for",
+    "from", "function", "get", "if", "implements", "import", "in", "instanceof", "interface",
+    "let", "new", "null", "of", "private", "protected", "public", "readonly", "return", "set",
+    "static", "super", "switch", "this", "throw", "true", "try", "type", "typeof", "undefined",
+    "var", "void", "while", "yield",
+)
+
+private val PythonKeywords = setOf(
+    "and", "as", "assert", "async", "await", "break", "class", "continue", "def", "del", "elif",
+    "else", "except", "False", "finally", "for", "from", "global", "if", "import", "in", "is",
+    "lambda", "None", "nonlocal", "not", "or", "pass", "raise", "return", "True", "try",
+    "while", "with", "yield", "self",
+)
+
+private val ShellKeywords = setOf(
+    "awk", "break", "case", "cd", "continue", "do", "done", "echo", "elif", "else", "esac",
+    "eval", "exec", "exit", "export", "fi", "for", "function", "getopts", "if", "in", "local",
+    "printf", "read", "readonly", "return", "select", "set", "shift", "source", "then", "trap",
+    "unset", "until", "while",
+)
+
+private val SqlKeywords = setOf(
+    "add", "all", "alter", "and", "as", "asc", "begin", "between", "by", "case", "check",
+    "column", "commit", "constraint", "create", "cross", "default", "delete", "desc",
+    "distinct", "drop", "else", "end", "exists", "foreign", "from", "full", "group", "having",
+    "in", "index", "inner", "insert", "intersect", "into", "is", "join", "key", "left", "like",
+    "limit", "natural", "not", "null", "on", "or", "order", "outer", "primary", "references",
+    "right", "rollback", "select", "set", "table", "then", "union", "unique", "update",
+    "values", "view", "when", "where", "with",
+)
+
+private fun familyOf(language: String?): LangFamily {
+    val lang = (language ?: "").lowercase().trim()
+    return when (lang.substringBefore('-').substringBefore(' ')) {
+        "kotlin", "kt", "java", "swift", "c", "cpp", "c++", "cc", "h", "hpp", "csharp", "cs",
+        "go", "golang", "rust", "rs", "php", "ruby", "rb", "dart", "scala", "groovy",
+        "objectivec", "objc", "css" -> LangFamily.CLike
+        "javascript", "js", "typescript", "ts", "jsx", "tsx" -> LangFamily.JavaScript
+        "python", "py", "r", "julia" -> LangFamily.Python
+        "shell", "sh", "bash", "zsh", "console" -> LangFamily.Shell
+        "sql", "postgresql", "postgres", "pgsql", "sqlite", "mysql" -> LangFamily.SQL
+        else -> LangFamily.Other
+    }
+}
+
+private fun keywordsFor(language: String?): Set<String> = when (familyOf(language)) {
+    LangFamily.CLike -> CLikeKeywords
+    LangFamily.JavaScript -> JsKeywords
+    LangFamily.Python -> PythonKeywords
+    LangFamily.Shell -> ShellKeywords
+    LangFamily.SQL -> SqlKeywords
+    LangFamily.Other -> emptySet()
+}
+
+/** Compact syntax colorizer for code cards (mirrors the reference grammars' families). */
+private fun highlightCode(language: String?, code: String): AnnotatedString =
+    buildAnnotatedString {
+        val family = familyOf(language)
+        val keywords = keywordsFor(language)
+        val lineComment = when (family) {
+            LangFamily.Python, LangFamily.Shell -> "#"
+            LangFamily.SQL -> "--"
+            else -> "//"
+        }
+        val blockComments = family != LangFamily.Shell && family != LangFamily.SQL
+        val n = code.length
+        var i = 0
+        while (i < n) {
+            val c = code[i]
+            val next = if (i + 1 < n) code[i + 1] else ' '
+            if (family == LangFamily.Python && c == '"' && next == '"' && i + 2 < n && code[i + 2] == '"') {
+                val end = (code.indexOf("\"\"\"", i + 3).takeIf { it >= 0 }?.plus(3)) ?: n
+                pushStyle(CodeCommentStyle)
+                append(code.substring(i, end))
+                pop()
+                i = end
+                continue
+            }
+            if (blockComments && c == '/' && next == '*') {
+                val close = code.indexOf("*/", i + 2)
+                val end = if (close >= 0) close + 2 else n
+                pushStyle(CodeCommentStyle)
+                append(code.substring(i, end))
+                pop()
+                i = end
+                continue
+            }
+            if (c == '#' && lineComment == "#" || c == '/' && lineComment == "//" && next == '/') {
+                val newline = code.indexOf('\n', i)
+                val end = if (newline >= 0) newline + 1 else n
+                pushStyle(CodeCommentStyle)
+                append(code.substring(i, end))
+                pop()
+                i = end
+                continue
+            }
+            if (c == '"' || c == '\'' || c == '`') {
+                var j = i + 1
+                while (j < n) {
+                    val sj = code[j]
+                    if (sj == '\\') {
+                        j += 2
+                        continue
+                    }
+                    if (sj == c || sj == '\n') break
+                    j++
+                }
+                val end = (j + 1).coerceAtMost(n)
+                pushStyle(CodeStringStyle)
+                append(code.substring(i, end))
+                pop()
+                i = end
+                continue
+            }
+            if (c.isDigit()) {
+                var j = i
+                while (j < n && (code[j].isLetterOrDigit() || code[j] in "._")) j++
+                pushStyle(CodeNumberStyle)
+                append(code.substring(i, j))
+                pop()
+                i = j
+                continue
+            }
+            if (c.isLetter() || c == '_') {
+                var j = i
+                while (j < n && (code[j].isLetterOrDigit() || code[j] == '_')) j++
+                val word = code.substring(i, j)
+                var k = j
+                while (k < n && code[k] == ' ') k++
+                val isCall = k < n && code[k] == '('
+                if (word in keywords || isCall) pushStyle(
+                    if (word in keywords) CodeKeywordStyle else CodeFunctionStyle,
+                )
+                append(word)
+                if (word in keywords || isCall) pop()
+                i = j
+                continue
+            }
+            append(c)
+            i++
+        }
+    }
 
 fun annotated(spans: List<MdSpan>): AnnotatedString = buildAnnotatedString {
     spans.forEach { span ->
