@@ -349,7 +349,7 @@ fun ClaudeChatScreen(
             )
 
             Text(
-                text = "Claude can make mistakes. Please double-check responses.",
+                text = "Claude is AI and can make mistakes.",
                 style = MaterialTheme.typography.labelSmall,
                 color = ClaudeMuted,
                 fontSize = 11.sp,
@@ -667,17 +667,27 @@ fun TypingIndicator() {
         ),
         label = "thinkingPulse",
     )
-    Box(
-        modifier = Modifier.size(24.dp),
-        contentAlignment = Alignment.Center,
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        ClaudeStarburst(
-            modifier = Modifier
-                .size(24.dp)
-                .graphicsLayer {
-                    rotationZ = rotation
-                    alpha = pulse
-                },
+        Box(
+            modifier = Modifier.size(22.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            ClaudeStarburst(
+                modifier = Modifier
+                    .size(22.dp)
+                    .graphicsLayer {
+                        rotationZ = rotation
+                        alpha = pulse
+                    },
+            )
+        }
+        Spacer(modifier = Modifier.size(10.dp))
+        Text(
+            text = "Thinking…",
+            style = MaterialTheme.typography.bodyMedium,
+            color = ClaudeMuted,
         )
     }
 }
@@ -941,7 +951,7 @@ fun ClaudeComposer(
                     Box {
                         if (value.isEmpty()) {
                             Text(
-                                text = if (attachments.isEmpty()) "Chat with Claude" else "Add a message",
+                                text = if (attachments.isEmpty()) "Chat with Claude…" else "Add a message",
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = ClaudeMuted,
                             )
