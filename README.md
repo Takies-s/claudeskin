@@ -258,11 +258,12 @@ Two builds are produced:
 | Release | `app/build/outputs/apk/release/app-release.apk` | ~2 MB | everyday side-loading |
 | Debug | `app/build/outputs/apk/debug/app-debug.apk` | ~17 MB | inspecting, logcat |
 
-Copies sit in the repo root:
+Copies sit in the [`APKs/`](APKs/) folder — every released version, oldest to
+newest, one per release going forward:
 
 ```bash
-adb install -r ClaudeSkin-2.2.apk          # release, minified
-adb install -r ClaudeSkin-2.2-debug.apk    # debug
+adb install -r APKs/ClaudeSkin-2.2.apk          # release, minified
+adb install -r APKs/ClaudeSkin-2.2-debug.apk    # debug
 ```
 
 Or copy the APK to the phone and open it (allow "install unknown apps" for your
