@@ -191,18 +191,13 @@ class ScreenShotsTest {
                 ClaudeDrawer(
                     open = true,
                     conversations = conversations,
-                    projects = listOf(Project("p1", "Onboarding revamp")),
                     activeId = "c1",
                     onNewChat = {},
                     onSelectChat = {},
                     onClose = {},
                     onOpenSettings = {},
-                    onOpenProjects = {},
-                    onOpenCode = {},
-                    onOpenArtifacts = {},
                     onRenameChat = { _, _ -> },
                     onDeleteChat = {},
-                    onUnavailable = {},
                 )
             }
         }
@@ -412,6 +407,7 @@ class ScreenShotsTest {
                         onPhotos = {},
                         onFiles = {},
                         onProjects = {},
+                        onConnectors = {},
                         onModel = {},
                         onUnavailable = {},
                     )

@@ -78,18 +78,13 @@ import java.util.Calendar
 fun ClaudeDrawer(
     open: Boolean,
     conversations: List<Conversation>,
-    projects: List<Project>,
     activeId: String?,
     onNewChat: () -> Unit,
     onSelectChat: (String) -> Unit,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenProjects: () -> Unit,
-    onOpenCode: () -> Unit,
-    onOpenArtifacts: () -> Unit,
     onRenameChat: (String, String) -> Unit,
     onDeleteChat: (String) -> Unit,
-    onUnavailable: (String) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<Conversation?>(null) }
@@ -141,47 +136,6 @@ fun ClaudeDrawer(
                     onClick = onClose,
                 )
 
-                ClaudeDrawerItem(
-                    icon = Icons.Outlined.FolderOpen,
-                    label = "Projects",
-                    badge = projects.size.takeIf { it > 0 }?.toString(),
-                    onClick = {
-                        onClose()
-                        onOpenProjects()
-                    },
-                )
-                ClaudeDrawerItem(
-                    icon = Icons.Outlined.Code,
-                    label = "Code",
-                    onClick = {
-                        onClose()
-                        onOpenCode()
-                    },
-                )
-                ClaudeDrawerItem(
-                    icon = Icons.Outlined.ArtTrack,
-                    label = "Artifacts",
-                    onClick = {
-                        onClose()
-                        onOpenArtifacts()
-                    },
-                )
-                ClaudeDrawerItem(
-                    icon = Icons.AutoMirrored.Outlined.Send,
-                    label = "Dispatch",
-                    onClick = {
-                        onClose()
-                        onUnavailable("Dispatch needs Anthropic's cloud tasks — not available in a local skin.")
-                    },
-                )
-                ClaudeDrawerItem(
-                    icon = Icons.Outlined.People,
-                    label = "Cowork",
-                    onClick = {
-                        onClose()
-                        onUnavailable("Cowork needs an Anthropic workspace — not available in a local skin.")
-                    },
-                )
 
                 Text(
                     text = "Recents",

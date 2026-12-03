@@ -158,8 +158,7 @@ fun ClaudeChatScreen(
         if (granted) voiceOpen = true else micPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    // Follow new tokens only while the reader is parked at the bottom.
-    var follow by remember { mutableStateOf(true) }
+    // Whether the reader is parked at the bottom of the conversation.
     val atBottom by remember {
         derivedStateOf {
             val info = listState.layoutInfo
@@ -169,24 +168,14 @@ fun ClaudeChatScreen(
         }
     }
 
-    LaunchedEffect(messages.size) {
+    // One rule: a message the user just sent always scrolls, and the streaming
+    // reply follows token-by-token only while the reader stays at the bottom.
+    // Someone reading an earlier answer is never yanked back down.
+    LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length) {
         if (messages.isEmpty()) return@LaunchedEffect
-        // A new prompt always wins, but a reader who scrolled up to re-read an
-        // answer isn't yanked away while the reply streams in.
         val sentByMe = messages.lastOrNull()?.role == "user"
-        if (sentByMe || follow || atBottom) {
-            follow = true
-            listState.animateScrollToItem(messages.lastIndex, scrollOffset = 100_000)
-        }
-    }
-
-    LaunchedEffect(messages.lastOrNull()?.id, messages.lastOrNull()?.content?.length, follow, atBottom) {
-        if (!generating) return@LaunchedEffect
-        val last = messages.lastOrNull() ?: return@LaunchedEffect
-        if (last.role != "assistant") return@LaunchedEffect
-        if (follow || atBottom) {
-            listState.scrollToItem(messages.lastIndex, scrollOffset = 100_000)
-        }
+        if (!sentByMe && !atBottom) return@LaunchedEffect
+        listState.scrollToItem(messages.lastIndex, scrollOffset = 100_000)
     }
 
     Box(modifier = Modifier.fillMaxSize().background(ClaudeCream)) {
@@ -273,7 +262,6 @@ fun ClaudeChatScreen(
                         modifier = Modifier
                             .clip(CircleShape)
                             .clickable {
-                                follow = true
                                 scope.launch {
                                     listState.animateScrollToItem(messages.lastIndex, scrollOffset = 100_000)
                                 }

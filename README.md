@@ -10,6 +10,28 @@ any OpenAI-compatible server**.
 > follows Anthropic's November 2026 Android redesign, and replies stream from
 > whichever OpenRouter model you pick.
 
+## What's new in 2.1
+
+**Connectors are real**, and the shell stops fighting itself.
+
+- **Connectors** (the + menu no longer shrugs): connect **GitHub** with a
+  personal access token and browse repos → branches → files, or connect
+  **Google Drive** with an OAuth access token (`drive.readonly`) and pick from
+  your recent files. Tapping a text file merges its contents into your message,
+  exactly like the on-device file flow; credentials live in app-private storage,
+  masked while typing, and disconnect removes them. (Real Google account OAuth
+  needs your own registered client ID, so Drive takes a token you mint yourself.)
+- **System prompt in Settings.** The default is exactly one sentence —
+  "Your name is Claude." — a name, not an identity claim; edit or clear it and
+  it rides along as a system message with every generation. Code sessions add
+  their repo/branch/instructions prompt on top.
+- **Auto-scroll calmed down.** One rule instead of two competing scroll
+  effects: your own send always jumps to the latest, the streaming reply
+  follows token-by-token only while you're parked at the bottom, and reading an
+  earlier answer is never interrupted. The jump-to-latest chip still works.
+- **Drawer slimmed down.** The sidebar is chats and settings only — Projects,
+  Code and Artifacts live in the bottom tab bar, not both places.
+
 ## What's new in 2.0
 
 Code sessions finally work like a coding workspace, and three more vendors are
@@ -230,8 +252,8 @@ Two builds are produced:
 Copies sit in the repo root:
 
 ```bash
-adb install -r ClaudeSkin-2.0.apk          # release, minified
-adb install -r ClaudeSkin-2.0-debug.apk    # debug
+adb install -r ClaudeSkin-2.1.apk          # release, minified
+adb install -r ClaudeSkin-2.1-debug.apk    # debug
 ```
 
 Or copy the APK to the phone and open it (allow "install unknown apps" for your
@@ -264,7 +286,7 @@ export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 ./gradlew assembleDebug
 ```
 
-Verify with `./gradlew testDebugUnitTest lintDebug` (68 tests: Markdown parsing,
+Verify with `./gradlew testDebugUnitTest lintDebug` (72 tests: Markdown parsing,
 request building for both wire protocols, catalog parsing and pricing, list and
 scroll logic, and Robolectric renders of every screen plus the paid-model
 confirmation). Build the release APK with `./gradlew assembleRelease`.

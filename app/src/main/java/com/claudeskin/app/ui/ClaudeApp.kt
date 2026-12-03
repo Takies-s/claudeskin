@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.claudeskin.app.data.ConnectorId
 import com.claudeskin.app.data.MediaStore
 import com.claudeskin.app.data.OpenRouterModel
 import com.claudeskin.app.data.Provider
@@ -83,6 +84,7 @@ import kotlinx.coroutines.launch
 /** Screens that stack on top of the tab pager. */
 private sealed interface Pushed {
     data object Settings : Pushed
+    data object Connectors : Pushed
     data class ProjectChats(val projectId: String) : Pushed
 }
 
@@ -107,6 +109,8 @@ fun ClaudeApp() {
     val effort by viewModel.effort.collectAsState()
     val sessions by viewModel.sessions.collectAsState()
     val activeSessionId by viewModel.activeSessionId.collectAsState()
+    val connectors by viewModel.connectors.collectAsState()
+    val systemPrompt by viewModel.systemPrompt.collectAsState()
 
     var tab by remember { mutableStateOf(Tab.Chat) }
     var pushed by remember { mutableStateOf<Pushed?>(null) }
@@ -248,6 +252,36 @@ fun ClaudeApp() {
                             onBack = { pushed = null },
                             responseSerif = responseSerif,
                             onResponseFontChange = { viewModel.setResponseFont(it) },
+                            systemPrompt = systemPrompt,
+                            onSystemPromptChange = { viewModel.setSystemPrompt(it) },
+                            onSystemPromptReset = { viewModel.resetSystemPrompt() },
+                        )
+                    }
+
+                    is Pushed.Connectors -> {
+                        ClaudeConnectorsScreen(
+                            connectors = connectors,
+                            onBack = { pushed = null },
+                            onConnect = { id, credential ->
+                                when (id) {
+                                    ConnectorId.GitHub -> viewModel.connectGitHub(credential)
+                                    ConnectorId.GoogleDrive -> viewModel.connectGoogleDrive(credential)
+                                }
+                            },
+                            onDisconnect = { viewModel.disconnectConnector(it) },
+                            githubRepos = { viewModel.githubRepos() },
+                            githubTree = { repo, branch -> viewModel.githubTree(repo, branch) },
+                            githubFile = { repo, path, branch ->
+                                viewModel.githubFile(repo, path, branch)
+                            },
+                            driveFiles = { viewModel.driveFiles() },
+                            driveFile = { viewModel.driveFile(it) },
+                            onAttach = { text ->
+                                val merged = if (input.isBlank()) text else "${input.trimEnd()}\n\n$text"
+                                viewModel.updateInput(merged)
+                                pushed = null
+                                notice("Added the file's text to your message.")
+                            },
                         )
                     }
 
@@ -368,7 +402,6 @@ fun ClaudeApp() {
     ClaudeDrawer(
         open = drawerOpen,
         conversations = conversations,
-        projects = projects,
         activeId = activeId,
         onNewChat = {
             viewModel.newChat(projectId = null)
@@ -385,12 +418,8 @@ fun ClaudeApp() {
             drawerOpen = false
             pushed = Pushed.Settings
         },
-        onOpenProjects = { goTo(Tab.Projects) },
-        onOpenCode = { goTo(Tab.Code) },
-        onOpenArtifacts = { goTo(Tab.Artifacts) },
         onRenameChat = { id, title -> viewModel.renameConversation(id, title) },
         onDeleteChat = { id -> viewModel.deleteConversation(id) },
-        onUnavailable = { notice(it) },
     )
 
     ClaudeModelSheet(
@@ -438,6 +467,10 @@ fun ClaudeApp() {
             onProjects = {
                 plusOpen = false
                 goTo(Tab.Projects)
+            },
+            onConnectors = {
+                plusOpen = false
+                pushed = Pushed.Connectors
             },
             onModel = {
                 plusOpen = false

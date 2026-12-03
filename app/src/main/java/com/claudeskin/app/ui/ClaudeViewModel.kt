@@ -10,6 +10,10 @@ import androidx.lifecycle.viewModelScope
 import com.claudeskin.app.data.Attachment
 import com.claudeskin.app.data.ChatMessage
 import com.claudeskin.app.data.CodeSession
+import com.claudeskin.app.data.ConnectorEntry
+import com.claudeskin.app.data.ConnectorId
+import com.claudeskin.app.data.ConnectorRepo
+import com.claudeskin.app.data.Connectors
 import com.claudeskin.app.data.sessionSystemPrompt
 import com.claudeskin.app.data.ChatTurn
 import com.claudeskin.app.data.Conversation
@@ -93,6 +97,14 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     private val _responseSerif = MutableStateFlow(true)
     val responseSerif: StateFlow<Boolean> = _responseSerif.asStateFlow()
 
+    /** Standing system prompt, sent with every generation. */
+    private val _systemPrompt = MutableStateFlow(DEFAULT_SYSTEM_PROMPT)
+    val systemPrompt: StateFlow<String> = _systemPrompt.asStateFlow()
+
+    /** Connector id -> the account it's connected as. */
+    private val _connectors = MutableStateFlow<Map<ConnectorId, String>>(emptyMap())
+    val connectors: StateFlow<Map<ConnectorId, String>> = _connectors.asStateFlow()
+
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
@@ -106,6 +118,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         _responseSerif.value = prefs.getBoolean(PREF_RESPONSE_SERIF, true)
+        _systemPrompt.value = prefs.getString(PREF_SYSTEM_PROMPT, null) ?: DEFAULT_SYSTEM_PROMPT
         val savedProvider = Provider.fromId(prefs.getString(PREF_PROVIDER, null))
         _provider.value = savedProvider
         _apiKey.value = savedKey(savedProvider)
@@ -117,6 +130,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         loadProjects()
         loadSessions()
         loadChats()
+        loadConnectors()
         refreshModels()
     }
 
@@ -169,6 +183,75 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         } catch (_: Exception) {
         }
     }
+
+    private fun loadConnectors() {
+        val githubLogin = prefs.getString(PREF_CONNECTOR_GITHUB_LOGIN, null)
+        if (!githubLogin.isNullOrBlank()) {
+            _connectors.value = _connectors.value + (ConnectorId.GitHub to githubLogin)
+        }
+        val driveUser = prefs.getString(PREF_CONNECTOR_DRIVE_USER, null)
+        if (!driveUser.isNullOrBlank()) {
+            _connectors.value = _connectors.value + (ConnectorId.GoogleDrive to driveUser)
+        }
+    }
+
+    // ---------- connectors ----------
+
+    /** Verifies a PAT against GitHub and stores it; throws [ConnectorException]. */
+    suspend fun connectGitHub(pat: String): String {
+        val login = Connectors.githubLogin(pat.trim())
+        prefs.edit()
+            .putString(PREF_CONNECTOR_GITHUB, pat.trim())
+            .putString(PREF_CONNECTOR_GITHUB_LOGIN, login)
+            .apply()
+        _connectors.value = _connectors.value + (ConnectorId.GitHub to login)
+        return login
+    }
+
+    /** Verifies a Drive OAuth access token and stores it; throws [ConnectorException]. */
+    suspend fun connectGoogleDrive(token: String): String {
+        val user = Connectors.driveUser(token.trim())
+        prefs.edit()
+            .putString(PREF_CONNECTOR_DRIVE, token.trim())
+            .putString(PREF_CONNECTOR_DRIVE_USER, user)
+            .apply()
+        _connectors.value = _connectors.value + (ConnectorId.GoogleDrive to user)
+        return user
+    }
+
+    fun disconnectConnector(id: ConnectorId) {
+        val (tokenKey, userKey) = when (id) {
+            ConnectorId.GitHub -> PREF_CONNECTOR_GITHUB to PREF_CONNECTOR_GITHUB_LOGIN
+            ConnectorId.GoogleDrive -> PREF_CONNECTOR_DRIVE to PREF_CONNECTOR_DRIVE_USER
+        }
+        prefs.edit().remove(tokenKey).remove(userKey).apply()
+        _connectors.value = _connectors.value - id
+    }
+
+    private fun connectorCredential(id: ConnectorId): String {
+        val key = when (id) {
+            ConnectorId.GitHub -> PREF_CONNECTOR_GITHUB
+            ConnectorId.GoogleDrive -> PREF_CONNECTOR_DRIVE
+        }
+        return prefs.getString(key, null).orEmpty().ifBlank {
+            throw com.claudeskin.app.data.ConnectorException("${id.label} isn't connected.")
+        }
+    }
+
+    suspend fun githubRepos(): List<ConnectorRepo> =
+        Connectors.githubRepos(connectorCredential(ConnectorId.GitHub))
+
+    suspend fun githubTree(repo: String, branch: String): List<String> =
+        Connectors.githubTree(connectorCredential(ConnectorId.GitHub), repo, branch)
+
+    suspend fun githubFile(repo: String, path: String, branch: String): String? =
+        Connectors.githubFile(connectorCredential(ConnectorId.GitHub), repo, path, branch)
+
+    suspend fun driveFiles(): List<ConnectorEntry> =
+        Connectors.driveFiles(connectorCredential(ConnectorId.GoogleDrive))
+
+    suspend fun driveFile(entry: ConnectorEntry): String =
+        Connectors.driveFile(connectorCredential(ConnectorId.GoogleDrive), entry)
 
     // ---------- code sessions ----------
 
@@ -406,6 +489,18 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         catalogStale = true
         _error.value = null
         refreshModels()
+    }
+
+    fun setSystemPrompt(text: String) {
+        val clean = text.trim()
+        if (clean == _systemPrompt.value) return
+        _systemPrompt.value = clean
+        prefs.edit().putString(PREF_SYSTEM_PROMPT, clean).apply()
+    }
+
+    fun resetSystemPrompt() {
+        _systemPrompt.value = DEFAULT_SYSTEM_PROMPT
+        prefs.edit().putString(PREF_SYSTEM_PROMPT, DEFAULT_SYSTEM_PROMPT).apply()
     }
 
     fun setEffort(effort: Effort) {
@@ -706,8 +801,13 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
                 return@launch
             }
             if (generationId != assistantMsg.id) return@launch
-            val session = _sessions.value.firstOrNull { it.id == _activeSessionId.value }
-            val payload = session?.let { listOf(ChatTurn("system", sessionSystemPrompt(it))) + turns } ?: turns
+            val systemTurns = buildList {
+                if (_systemPrompt.value.isNotBlank()) add(ChatTurn("system", _systemPrompt.value))
+                _sessions.value.firstOrNull { it.id == _activeSessionId.value }?.let {
+                    add(ChatTurn("system", sessionSystemPrompt(it)))
+                }
+            }
+            val payload = if (systemTurns.isEmpty()) turns else systemTurns + turns
 
             activeCall = OpenRouter.streamChat(
                 _apiKey.value,
@@ -854,11 +954,22 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     companion object {
+        /**
+         * The model is called Claude, and nothing more — no identity claims.
+         * Editable in Settings.
+         */
+        const val DEFAULT_SYSTEM_PROMPT = "Your name is Claude."
+
         const val PREFS_NAME = "claudeskin_prefs"
         const val PREF_PROVIDER = "provider_id"
+        const val PREF_CONNECTOR_GITHUB = "connector_github_pat"
+        const val PREF_CONNECTOR_GITHUB_LOGIN = "connector_github_login"
+        const val PREF_CONNECTOR_DRIVE = "connector_drive_token"
+        const val PREF_CONNECTOR_DRIVE_USER = "connector_drive_user"
         const val PREF_API_KEY = "openrouter_api_key"
         const val PREF_MODEL = "openrouter_model"
         const val PREF_EFFORT = "reasoning_effort"
         const val PREF_RESPONSE_SERIF = "response_serif"
+        const val PREF_SYSTEM_PROMPT = "system_prompt"
     }
 }
