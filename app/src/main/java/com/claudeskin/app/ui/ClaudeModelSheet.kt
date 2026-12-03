@@ -108,7 +108,7 @@ fun ClaudeModelSheet(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
-                        text = "Select model",
+                        text = "Choose a model",
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 18.sp,
@@ -167,7 +167,7 @@ fun ClaudeModelSheet(
                             Box {
                                 if (query.isEmpty()) {
                                     Text(
-                                        text = "Search models",
+                                        text = "Search…",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = ClaudeMuted,
                                     )
