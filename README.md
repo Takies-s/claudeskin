@@ -3,11 +3,130 @@
 An Android app that reproduces **Claude's Material 3 Expressive Android skin** —
 bottom tab bar, composer, model wheel, sidebar, Projects, Code and Artifacts —
 with a real backend: **your own key for OpenRouter, Anthropic, OpenAI, Gemini,
-Groq, Mistral, DeepSeek, xAI, Together, Ollama or any OpenAI-compatible server**.
+Groq, Mistral, DeepSeek, xAI, Together, Perplexity, Z.ai, DeepInfra, Ollama or
+any OpenAI-compatible server**.
 
 > The product layer is fake (no Anthropic account, no subscription). The interface
 > follows Anthropic's November 2026 Android redesign, and replies stream from
 > whichever OpenRouter model you pick.
+
+## What's new in 2.4
+
+- **Code sessions actually attach now.** Starting a new session (or reopening one
+  from the Code tab) no longer dropped you into a plain chat with the session
+  silently detached — `openSession` was setting the active session and then
+  immediately clearing it when it created the session's chat. The session chip
+  now shows in the composer area and its repo/branch/instructions really are
+  sent with every message.
+- **Sessions survive app restarts with their chat**: relaunching restores the
+  active session alongside the last conversation, so the chip is there on
+  reopen instead of only after tapping the session again.
+- **Theme consistency pass**: the Skills screen's out-of-place floating button
+  is now the same dark "New skill" header pill the Code screen uses, and the
+  skill and MCP-tool dialogs match the app's cream 24dp dialog style with
+  white bordered fields.
+
+## What's new in 2.3
+
+- **Skills are real.** Write reusable instruction packs (name + instructions),
+  toggle them on or off, and every enabled skill is folded into the system
+  prompt on each generation — after the global prompt, before a code session's.
+  They persist in `skills.json` on device. The old "Not in this local skin"
+  stub in the + menu is gone.
+- **Custom MCP connectors.** Connect any Streamable-HTTP MCP server (endpoint
+  URL + optional bearer token), list its tools, then tap a tool and run it with
+  a JSON-arguments dialog — the result is attached to your message like a file.
+  Sessions are kept across calls and re-initialized transparently when a server
+  expires them.
+- The Connectors row now reads "GitHub, Drive & MCP" instead of listing only
+  the first two.
+
+## What's new in 2.2
+
+- **Streaming no longer flashes the screen.** Two causes fixed: message items
+  animated their placement with a bouncy spring on every token while the reply
+  grew and the list scrolled (now only fade in/out remain), and the stream used
+  to mirror every token into the conversations list, recomposing the whole
+  shell dozens of times a second (now throttled to ~2.5×/second — the chat
+  itself still types token-by-token, and the final state is always saved).
+
+## What's new in 2.1
+
+**Connectors are real**, and the shell stops fighting itself.
+
+- **Connectors** (the + menu no longer shrugs): connect **GitHub** with a
+  personal access token and browse repos → branches → files, or connect
+  **Google Drive** with an OAuth access token (`drive.readonly`) and pick from
+  your recent files. Tapping a text file merges its contents into your message,
+  exactly like the on-device file flow; credentials live in app-private storage,
+  masked while typing, and disconnect removes them. (Real Google account OAuth
+  needs your own registered client ID, so Drive takes a token you mint yourself.)
+- **System prompt in Settings.** The default is exactly one sentence —
+  "Your name is Claude." — a name, not an identity claim; edit or clear it and
+  it rides along as a system message with every generation. Code sessions add
+  their repo/branch/instructions prompt on top.
+- **Auto-scroll calmed down.** One rule instead of two competing scroll
+  effects: your own send always jumps to the latest, the streaming reply
+  follows token-by-token only while you're parked at the bottom, and reading an
+  earlier answer is never interrupted. The jump-to-latest chip still works.
+- **Drawer slimmed down.** The sidebar is chats and settings only — Projects,
+  Code and Artifacts live in the bottom tab bar, not both places.
+
+## What's new in 2.0
+
+Code sessions finally work like a coding workspace, and three more vendors are
+one key away.
+
+- **Code mode works.** A session's repo, branch and new **standing instructions**
+  no longer get dropped into the composer — they are sent as a **system prompt
+  with every message** in the session's chat, like a per-session CLAUDE.md. The
+  prompt tells the model to answer like a coding partner: complete runnable code
+  in fenced blocks, minimal edits, honest about what it can't see.
+- **Sessions stay attached.** Opening a session creates or reopens its linked
+  chat; starting a new chat or picking another conversation cleanly leaves the
+  session, and re-selecting a session's chat restores it (the session chip above
+  the composer shows repo and branch again).
+- **Instructions are editable** from the session's overflow menu, and the
+  new-session dialog takes them up front (stack, conventions, what to focus on).
+- **Three more providers** (22 total): **Perplexity** (Sonar models that search
+  the live web and cite sources; fixed model list, no catalog call), **Z.ai**
+  (Zhipu's GLM family) and **DeepInfra** (cheap serverless open models plus
+  Claude models) — all through the OpenAI-compatible surface, keys and defaults
+  remembered per provider as before.
+
+## What's new in 1.9
+
+- **Eight more providers**: Cerebras, Fireworks AI, Hugging Face (the Inference
+  Providers router), Moonshot Kimi, Alibaba Qwen (DashScope compatible mode),
+  NVIDIA NIM, Cohere and SambaNova. All speak the OpenAI-compatible surface the
+  skin already uses, so keys, catalogs and streaming just work; settings keep a
+  key and default model per provider as before.
+
+## What's new in 1.8
+
+A fidelity and correctness pass: the empty state, the composer and the reply
+actions now match the redesigned app, and a batch of long-standing bugs is gone.
+
+- **Empty state matches the real one**: a serif "Welcome" ("Welcome back" when
+  you already have chats) under the illustration, with the two chips the real app
+  shows — **Chat with Claude**, which focuses the composer, and a model chip that
+  reads like "Sonnet 5.5 Medium" (model + effort) and opens the model picker.
+- **"Reply to Claude"** is the composer placeholder once a conversation has
+  messages; "Chat with Claude" stays for the empty state, as in the real app.
+- **Copy under every finished reply** — the same quiet copy affordance the real
+  app puts beneath a response, with a Copied confirmation that resets.
+- **Top-right compose starts a fresh chat outside any project**; previously it
+  silently kept you inside the last opened project.
+- **Markdown fixes**: single-dash table dividers (`|-|-|`) now parse, and fenced
+  blocks only close on a fence of the same character at least as long as the
+  opener (a `~~~` block no longer ends at a ```` ``` ```` line, and ```` ```` ````
+  code containing ``` survives).
+- **Settings tells the truth**: the About card shows the real versionName, and
+  keyless providers (Ollama, Custom) no longer display "Create a key at …".
+- **Add files** accepts any text-based type (Markdown, CSV, YAML, TOML, XML,
+  JSON) and the sheet no longer promises PDFs it can't read.
+- Code-card Copy resets to its label after two seconds, and deprecated icon
+  imports were swapped for their AutoMirrored versions.
 
 ## What's new in 1.7
 
@@ -39,9 +158,10 @@ and the details the November redesign added.
 
 ## What's new in 1.6
 
-- **Eleven providers, one skin.** OpenRouter plus Anthropic, OpenAI, Google
-  Gemini, Groq, Mistral, DeepSeek, xAI, Together, Ollama and any custom
-  OpenAI-compatible endpoint. Keys, base URLs and default models are remembered
+- **Nineteen providers, one skin.** OpenRouter plus Anthropic, OpenAI, Google
+  Gemini, Groq, Mistral, DeepSeek, xAI, Together, Cerebras, Fireworks AI,
+  Hugging Face, Moonshot Kimi, Alibaba Qwen, NVIDIA NIM, Cohere, SambaNova,
+  Ollama and any custom OpenAI-compatible endpoint. Keys, base URLs and default models are remembered
   per provider, so switching between a hosted API and a server on your desk
   doesn't wipe anything.
 - **Native Anthropic protocol** — Claude keys speak the Messages API directly
@@ -145,6 +265,14 @@ and the details the November redesign added.
 | DeepSeek | `api.deepseek.com/v1` | |
 | xAI | `api.x.ai/v1` | |
 | Together | `api.together.xyz/v1` | |
+| Cerebras | `api.cerebras.ai/v1` | wafer-scale speed, generous free tier |
+| Fireworks AI | `api.fireworks.ai/inference/v1` | |
+| Hugging Face | `router.huggingface.co/v1` | the Inference Providers router |
+| Moonshot Kimi | `api.moonshot.ai/v1` | |
+| Alibaba Qwen | `dashscope-intl.aliyuncs.com/compatible-mode/v1` | DashScope compatible mode |
+| NVIDIA NIM | `integrate.api.nvidia.com/v1` | |
+| Cohere | `api.cohere.ai/compatibility/v1` | OpenAI-compatible surface |
+| SambaNova | `api.sambanova.ai/v1` | |
 | Ollama | your machine, `:11434/v1` | no key; set the LAN address in Settings |
 | Custom | any `/v1` | vLLM, LM Studio, LiteLLM, a proxy |
 
@@ -158,14 +286,15 @@ Two builds are produced:
 
 | Build | Path | Size | Use |
 | --- | --- | --- | --- |
-| Release | `app/build/outputs/apk/release/app-release.apk` | ~1.6 MB | everyday side-loading |
+| Release | `app/build/outputs/apk/release/app-release.apk` | ~2 MB | everyday side-loading |
 | Debug | `app/build/outputs/apk/debug/app-debug.apk` | ~17 MB | inspecting, logcat |
 
-Copies sit in the repo root:
+Copies sit in the [`APKs/`](APKs/) folder — every released version, oldest to
+newest, one per release going forward:
 
 ```bash
-adb install -r ClaudeSkin-1.7.apk          # release, minified
-adb install -r ClaudeSkin-1.7-debug.apk    # debug
+adb install -r APKs/ClaudeSkin-2.4.apk          # release, minified
+adb install -r APKs/ClaudeSkin-2.4-debug.apk    # debug
 ```
 
 Or copy the APK to the phone and open it (allow "install unknown apps" for your
@@ -198,10 +327,11 @@ export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 ./gradlew assembleDebug
 ```
 
-Verify with `./gradlew testDebugUnitTest lintDebug` (63 tests: Markdown parsing,
-request building for both wire protocols, catalog parsing and pricing, list and
-scroll logic, and Robolectric renders of every screen plus the paid-model
-confirmation). Build the release APK with `./gradlew assembleRelease`.
+Verify with `./gradlew testDebugUnitTest lintDebug` (84 tests: Markdown parsing,
+request building for both wire protocols, catalog parsing and pricing, connector
+and MCP wire parsing, skills prompting, list and scroll logic, and Robolectric
+renders of every screen plus the paid-model confirmation). Build the release APK
+with `./gradlew assembleRelease`.
 
 ## Project layout
 

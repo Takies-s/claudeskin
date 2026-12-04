@@ -12,8 +12,8 @@ android {
         applicationId = "com.claudeskin.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.8"
+        versionCode = 15
+        versionName = "2.4"
     }
 
     signingConfigs {

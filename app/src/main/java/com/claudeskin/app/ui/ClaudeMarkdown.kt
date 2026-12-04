@@ -23,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -211,7 +212,13 @@ private fun TableRow(cells: List<List<MdSpan>>, columns: Int, header: Boolean) {
 private fun CodeCard(language: String?, code: String) {
     val clipboard = LocalClipboardManager.current
     var copied by remember(code) { mutableStateOf(false) }
-    val highlighted = remember(language, code) { highlightCode(language, code) }
+val highlighted = remember(language, code) { highlightCode(language, code) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            kotlinx.coroutines.delay(2000)
+            copied = false
+        }
+    }
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = ClaudeSurfaceVariant,

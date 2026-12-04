@@ -105,9 +105,23 @@ class ArtifactsTest {
             branch = "fix/onboarding",
         )
         assertEquals("takies/claudeskin · fix/onboarding", session.subtitle)
-        val preamble = sessionPreamble(session)
-        assertTrue(preamble.contains("Fix crash"))
-        assertTrue(preamble.contains("takies/claudeskin"))
-        assertTrue(preamble.contains("fix/onboarding"))
+        val prompt = sessionSystemPrompt(session)
+        assertTrue(prompt.contains("Fix crash"))
+        assertTrue(prompt.contains("takies/claudeskin"))
+        assertTrue(prompt.contains("fix/onboarding"))
+        assertFalse(prompt.contains("Standing instructions"))
+    }
+
+    @Test
+    fun sessionInstructionsRideInTheSystemPrompt() {
+        val session = CodeSession(
+            id = "s",
+            title = "Fix crash",
+            instructions = "  Kotlin only. Keep diffs small.  ",
+        )
+        val prompt = sessionSystemPrompt(session)
+        assertTrue(prompt.contains("Standing instructions"))
+        assertTrue(prompt.contains("Kotlin only. Keep diffs small."))
+        assertFalse(prompt.contains("Repository:"))
     }
 }

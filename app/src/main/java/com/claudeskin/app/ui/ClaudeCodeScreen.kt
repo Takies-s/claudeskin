@@ -65,14 +65,16 @@ import com.claudeskin.app.theme.ClaudeSurfaceVariant
 fun ClaudeCodeScreen(
     sessions: List<CodeSession>,
     conversations: List<Conversation>,
-    onCreateSession: (String, String, String) -> Unit,
+    onCreateSession: (String, String, String, String) -> Unit,
     onOpenSession: (String) -> Unit,
     onRenameSession: (String, String) -> Unit,
     onDeleteSession: (String) -> Unit,
+    onEditInstructions: (String, String) -> Unit,
     onOpenChat: (String) -> Unit,
 ) {
     var creating by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<CodeSession?>(null) }
+    var editingInstructions by remember { mutableStateOf<CodeSession?>(null) }
 
     val codingChats = remember(conversations) {
         conversations.filter { chat ->
@@ -125,7 +127,7 @@ fun ClaudeCodeScreen(
 
         item {
             Text(
-                text = "Sessions keep a repo, a branch and the chats you had while working there.",
+                text = "Sessions carry a repo, a branch and standing instructions that are sent with every message.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = ClaudeMuted,
                 modifier = Modifier.padding(horizontal = 4.dp),
@@ -142,6 +144,7 @@ fun ClaudeCodeScreen(
                     onOpen = { onOpenSession(session.id) },
                     onRename = { renaming = session },
                     onDelete = { onDeleteSession(session.id) },
+                    onEditInstructions = { editingInstructions = session },
                 )
             }
         }
@@ -213,9 +216,20 @@ fun ClaudeCodeScreen(
     if (creating) {
         NewSessionDialog(
             onDismiss = { creating = false },
-            onCreate = { title, repo, branch ->
-                onCreateSession(title, repo, branch)
+            onCreate = { title, repo, branch, instructions ->
+                onCreateSession(title, repo, branch, instructions)
                 creating = false
+            },
+        )
+    }
+
+    editingInstructions?.let { session ->
+        InstructionsDialog(
+            initial = session.instructions.orEmpty(),
+            onDismiss = { editingInstructions = null },
+            onConfirm = { text ->
+                onEditInstructions(session.id, text)
+                editingInstructions = null
             },
         )
     }
@@ -309,6 +323,7 @@ private fun SessionCard(
     onOpen: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
+    onEditInstructions: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     Surface(
@@ -342,6 +357,16 @@ private fun SessionCard(
                             .padding(4.dp),
                     )
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Instructions") },
+                            leadingIcon = {
+                                Icon(Icons.Outlined.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
+                            },
+                            onClick = {
+                                menu = false
+                                onEditInstructions()
+                            },
+                        )
                         DropdownMenuItem(
                             text = { Text("Rename") },
                             leadingIcon = {
@@ -422,11 +447,12 @@ private fun SessionChip(text: String, icon: Boolean = false) {
 @Composable
 private fun NewSessionDialog(
     onDismiss: () -> Unit,
-    onCreate: (String, String, String) -> Unit,
+    onCreate: (String, String, String, String) -> Unit,
 ) {
     var title by remember { mutableStateOf("") }
     var repo by remember { mutableStateOf("") }
     var branch by remember { mutableStateOf("main") }
+    var instructions by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -444,9 +470,15 @@ private fun NewSessionDialog(
                 DialogField(value = title, onValueChange = { title = it }, placeholder = "What are you working on?")
                 DialogField(value = repo, onValueChange = { repo = it }, placeholder = "Repo (owner/name), optional")
                 DialogField(value = branch, onValueChange = { branch = it }, placeholder = "Branch")
+                DialogField(
+                    value = instructions,
+                    onValueChange = { instructions = it },
+                    placeholder = "Standing instructions, optional (stack, conventions…)",
+                    singleLine = false,
+                )
                 HorizontalDivider(color = ClaudeOutline)
                 Text(
-                    text = "The repo and branch are added to your first message so Claude has context.",
+                    text = "The repo, branch and instructions are sent with every message in this session's chat.",
                     style = MaterialTheme.typography.labelSmall,
                     color = ClaudeMuted,
                 )
@@ -455,7 +487,7 @@ private fun NewSessionDialog(
         confirmButton = {
             TextButton(
                 enabled = title.isNotBlank(),
-                onClick = { onCreate(title, repo, branch) },
+                onClick = { onCreate(title, repo, branch, instructions) },
             ) {
                 Text("Start", color = if (title.isNotBlank()) ClaudeOrange else ClaudeMuted)
             }
@@ -469,7 +501,12 @@ private fun NewSessionDialog(
 }
 
 @Composable
-private fun DialogField(value: String, onValueChange: (String) -> Unit, placeholder: String) {
+private fun DialogField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    singleLine: Boolean = true,
+) {
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = Color.White,
@@ -479,11 +516,12 @@ private fun DialogField(value: String, onValueChange: (String) -> Unit, placehol
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            singleLine = true,
+            singleLine = singleLine,
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = ClaudeDark),
             cursorBrush = SolidColor(ClaudeOrange),
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (singleLine) Modifier else Modifier.height(84.dp))
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             decorationBox = { inner ->
                 Box {
@@ -501,4 +539,53 @@ private fun DialogField(value: String, onValueChange: (String) -> Unit, placehol
             },
         )
     }
+}
+
+@Composable
+private fun InstructionsDialog(
+    initial: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var value by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = ClaudeCream,
+        shape = RoundedCornerShape(24.dp),
+        title = {
+            Text(
+                text = "Standing instructions",
+                style = MaterialTheme.typography.titleLarge,
+                color = ClaudeDark,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                DialogField(
+                    value = value,
+                    onValueChange = { value = it },
+                    placeholder = "Stack, conventions, what to focus on…",
+                    singleLine = false,
+                )
+                Text(
+                    text = "Sent to the model with every message in this session, like a CLAUDE.md.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ClaudeMuted,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(value) },
+                enabled = value.isNotBlank(),
+            ) {
+                Text("Save", color = if (value.isBlank()) ClaudeMuted else ClaudeOrange)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = ClaudeMuted)
+            }
+        },
+    )
 }

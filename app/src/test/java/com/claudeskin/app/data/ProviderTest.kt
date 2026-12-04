@@ -179,4 +179,11 @@ class ProviderTest {
         )
         assertEquals("$2 per M", flat.priceLabel)
     }
+
+    @Test
+    fun `catalog-less providers are flagged so the app skips the models call`() {
+        assertTrue(Provider.OpenRouter.hasModelCatalog)
+        assertFalse(Provider.Perplexity.hasModelCatalog)
+        assertTrue(Provider.entries.all { it != Provider.Perplexity || it.defaultBaseUrl.startsWith("https://api.perplexity.ai") })
+    }
 }

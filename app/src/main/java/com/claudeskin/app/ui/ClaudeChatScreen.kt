@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Visibility
@@ -72,22 +73,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import com.claudeskin.app.theme.ClaudeSerif
 import com.claudeskin.app.theme.ClaudeMono
-import com.claudeskin.app.theme.ClaudeSans
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -135,11 +134,14 @@ fun ClaudeChatScreen(
     activeProjectName: String? = null,
     activeSession: String? = null,
     onLeaveSession: () -> Unit = {},
+returning: Boolean = false,
+    effortLabel: String? = null,
     greetingName: String = "",
 ) {
     val context = LocalContext.current
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val inputFocus = remember { androidx.compose.ui.focus.FocusRequester() }
 
     var voiceOpen by remember { mutableStateOf(false) }
     var showImage by remember { mutableStateOf<Attachment?>(null) }
@@ -158,8 +160,7 @@ fun ClaudeChatScreen(
         if (granted) voiceOpen = true else micPermission.launch(Manifest.permission.RECORD_AUDIO)
     }
 
-    // Follow new tokens only while the reader is parked at the bottom.
-    var follow by remember { mutableStateOf(true) }
+    // Whether the reader is parked at the bottom of the conversation.
     val atBottom by remember {
         derivedStateOf {
             val info = listState.layoutInfo
@@ -169,24 +170,14 @@ fun ClaudeChatScreen(
         }
     }
 
-    LaunchedEffect(messages.size) {
+    // One rule: a message the user just sent always scrolls, and the streaming
+    // reply follows token-by-token only while the reader stays at the bottom.
+    // Someone reading an earlier answer is never yanked back down.
+    LaunchedEffect(messages.size, messages.lastOrNull()?.content?.length) {
         if (messages.isEmpty()) return@LaunchedEffect
-        // A new prompt always wins, but a reader who scrolled up to re-read an
-        // answer isn't yanked away while the reply streams in.
         val sentByMe = messages.lastOrNull()?.role == "user"
-        if (sentByMe || follow || atBottom) {
-            follow = true
-            listState.animateScrollToItem(messages.lastIndex, scrollOffset = 100_000)
-        }
-    }
-
-    LaunchedEffect(messages.lastOrNull()?.id, messages.lastOrNull()?.content?.length, follow, atBottom) {
-        if (!generating) return@LaunchedEffect
-        val last = messages.lastOrNull() ?: return@LaunchedEffect
-        if (last.role != "assistant") return@LaunchedEffect
-        if (follow || atBottom) {
-            listState.scrollToItem(messages.lastIndex, scrollOffset = 100_000)
-        }
+        if (!sentByMe && !atBottom) return@LaunchedEffect
+        listState.scrollToItem(messages.lastIndex, scrollOffset = 100_000)
     }
 
     Box(modifier = Modifier.fillMaxSize().background(ClaudeCream)) {
@@ -206,6 +197,13 @@ fun ClaudeChatScreen(
                         needsApiKey = needsApiKey,
                         hasModel = selectedModel != null,
                         onOpenSettings = onOpenSettings,
+modelName = listOfNotNull(
+                            shortModelName(selectedModel).takeIf { selectedModel != null },
+                            effortLabel,
+                        ).joinToString(" ").takeIf { it.isNotBlank() },
+                        onModelClick = onModelClick,
+                        onChatWithClaude = { runCatching { inputFocus.requestFocus() } },
+                        returning = returning,
                         greetingName = greetingName,
                     )
                 }
@@ -230,10 +228,13 @@ fun ClaudeChatScreen(
                             !message.isError &&
                             generating &&
                             isLast
+                        // Placement is intentionally not animated: the streaming
+                        // reply grows every token, and a placement spring under a
+                        // per-token scroll reads as the whole screen flashing.
                         Box(
                             modifier = Modifier.animateItem(
                                 fadeInSpec = ClaudeMotion.effects(),
-                                placementSpec = ClaudeMotion.spatial(),
+                                placementSpec = null,
                                 fadeOutSpec = ClaudeMotion.fastEffects(),
                             ),
                         ) {
@@ -267,7 +268,6 @@ fun ClaudeChatScreen(
                         modifier = Modifier
                             .clip(CircleShape)
                             .clickable {
-                                follow = true
                                 scope.launch {
                                     listState.animateScrollToItem(messages.lastIndex, scrollOffset = 100_000)
                                 }
@@ -349,7 +349,9 @@ fun ClaudeChatScreen(
                 onModelLongPress = onModelLongPress,
                 onRemoveAttachment = onRemoveAttachment,
                 onMicClick = { startVoice() },
-                activeProjectName = activeProjectName,
+activeProjectName = activeProjectName,
+                replying = messages.isNotEmpty(),
+                inputFocus = inputFocus,
             )
 
             Text(
@@ -390,6 +392,49 @@ fun ClaudeChatScreen(
             content = snippet,
             onDismiss = { showArtifact = null },
         )
+    }
+}
+
+/** The copy affordance Claude puts under every finished reply. */
+@Composable
+private fun CopyReplyChip(content: String) {
+    val clipboard = LocalClipboardManager.current
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            kotlinx.coroutines.delay(2000)
+            copied = false
+        }
+    }
+    Row {
+        Surface(
+            shape = CircleShape,
+            color = Color.Transparent,
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable {
+                    clipboard.setText(AnnotatedString(content))
+                    copied = true
+                },
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ContentCopy,
+                    contentDescription = null,
+                    tint = ClaudeMuted,
+                    modifier = Modifier.size(13.dp),
+                )
+                Text(
+                    text = if (copied) "Copied" else "Copy",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ClaudeMuted,
+                )
+            }
+        }
     }
 }
 
@@ -481,6 +526,9 @@ fun MessageBubble(
         ) {
             if (message.content.isNotBlank()) {
                 MarkdownMessage(content = message.content)
+            }
+            if (!streaming && !message.isError && message.content.isNotBlank()) {
+                CopyReplyChip(content = message.content)
             }
             if (!streaming) {
                 val snippets = remember(message.content) {
@@ -799,14 +847,15 @@ private fun ErrorReply(
     }
 }
 
-private fun greetingWord(name: String): String =
-    if (name.isBlank()) "Welcome" else "Welcome, $name"
-
 @Composable
 fun ClaudeEmptyState(
     needsApiKey: Boolean,
     hasModel: Boolean,
     onOpenSettings: () -> Unit,
+    modelName: String? = null,
+    onModelClick: () -> Unit = {},
+    onChatWithClaude: () -> Unit = {},
+    returning: Boolean = false,
     greetingName: String = "",
 ) {
     val compact = LocalConfiguration.current.screenWidthDp < 360
@@ -824,8 +873,8 @@ fun ClaudeEmptyState(
         )
         Spacer(modifier = Modifier.size(if (compact) 10.dp else 14.dp))
         Text(
-            text = buildAnnotatedString {
-                append("Welcome")
+text = buildAnnotatedString {
+                append(if (returning) "Welcome back" else "Welcome")
                 if (greetingName.isNotBlank()) {
                     append(", ")
                     withStyle(
@@ -862,6 +911,46 @@ fun ClaudeEmptyState(
                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
                 )
             }
+        } else {
+            Spacer(modifier = Modifier.size(22.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    shape = CircleShape,
+                    color = ClaudeSurfaceVariant,
+                    modifier = Modifier.clip(CircleShape).clickable(onClick = onChatWithClaude),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 14.dp, end = 18.dp, top = 11.dp, bottom = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = ClaudeIcons.Plus,
+                            contentDescription = null,
+                            tint = ClaudeDark,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "Chat with Claude",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ClaudeDark,
+                        )
+                    }
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = ClaudeSurfaceVariant,
+                    modifier = Modifier.clip(CircleShape).clickable(onClick = onModelClick),
+                ) {
+                    Text(
+                        text = modelName ?: "Claude",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ClaudeDark,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -881,9 +970,11 @@ fun ClaudeComposer(
     onRemoveAttachment: (String) -> Unit,
     onMicClick: () -> Unit,
     onModelLongPress: () -> Unit = {},
-    activeSession: String? = null,
+activeSession: String? = null,
     onLeaveSession: () -> Unit = {},
     activeProjectName: String? = null,
+    replying: Boolean = false,
+    inputFocus: androidx.compose.ui.focus.FocusRequester? = null,
 ) {
     val canSend = (value.trim().isNotEmpty() || attachments.isNotEmpty()) && !generating
     val compact = LocalConfiguration.current.screenWidthDp < 360
@@ -945,7 +1036,8 @@ fun ClaudeComposer(
                 onValueChange = onValueChange,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 28.dp, max = 150.dp),
+                    .heightIn(min = 28.dp, max = 150.dp)
+                    .then(if (inputFocus != null) Modifier.focusRequester(inputFocus) else Modifier),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = ClaudeDark),
                 cursorBrush = SolidColor(ClaudeOrange),
                 maxLines = 6,
@@ -955,8 +1047,13 @@ fun ClaudeComposer(
                             Text(
                                 text = when {
                                     attachments.isNotEmpty() -> "Add a message"
+<<<<<<< HEAD
                                     !activeProjectName.isNullOrBlank() -> "Chat with Claude in $activeProjectName…"
                                     else -> "Chat with Claude…"
+=======
+                                    replying -> "Reply to Claude"
+                                    else -> "Chat with Claude"
+>>>>>>> origin/vibe/v1.8-fidelity-and-fixes-6cba97
                                 },
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = ClaudeMuted,

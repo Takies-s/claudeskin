@@ -10,15 +10,23 @@ import androidx.lifecycle.viewModelScope
 import com.claudeskin.app.data.Attachment
 import com.claudeskin.app.data.ChatMessage
 import com.claudeskin.app.data.CodeSession
-import com.claudeskin.app.data.sessionPreamble
+import com.claudeskin.app.data.ConnectorEntry
+import com.claudeskin.app.data.ConnectorId
+import com.claudeskin.app.data.ConnectorRepo
+import com.claudeskin.app.data.Connectors
+import com.claudeskin.app.data.sessionSystemPrompt
 import com.claudeskin.app.data.ChatTurn
 import com.claudeskin.app.data.Conversation
 import com.claudeskin.app.data.MediaStore
+import com.claudeskin.app.data.Mcp
+import com.claudeskin.app.data.McpTool
 import com.claudeskin.app.data.OpenRouter
 import com.claudeskin.app.data.OpenRouterException
 import com.claudeskin.app.data.OpenRouterModel
 import com.claudeskin.app.data.Project
 import com.claudeskin.app.data.Provider
+import com.claudeskin.app.data.Skill
+import com.claudeskin.app.data.SkillStore
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.reflect.TypeToken
@@ -41,6 +49,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     private val chatsFile = File(application.filesDir, "conversations.json")
     private val projectsFile = File(application.filesDir, "projects.json")
     private val sessionsFile = File(application.filesDir, "code_sessions.json")
+    private val skillsFile = File(application.filesDir, "skills.json")
 
     private val _conversations = MutableStateFlow<List<Conversation>>(emptyList())
     val conversations: StateFlow<List<Conversation>> = _conversations.asStateFlow()
@@ -96,6 +105,21 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     private val _responseSerif = MutableStateFlow(true)
     val responseSerif: StateFlow<Boolean> = _responseSerif.asStateFlow()
 
+    /** Standing system prompt, sent with every generation. */
+    private val _systemPrompt = MutableStateFlow(DEFAULT_SYSTEM_PROMPT)
+    val systemPrompt: StateFlow<String> = _systemPrompt.asStateFlow()
+
+    /** Connector id -> the account it's connected as. */
+    private val _connectors = MutableStateFlow<Map<ConnectorId, String>>(emptyMap())
+    val connectors: StateFlow<Map<ConnectorId, String>> = _connectors.asStateFlow()
+
+    /** Skills the user created; enabled ones are appended to the system prompt. */
+    private val _skills = MutableStateFlow<List<Skill>>(emptyList())
+    val skills: StateFlow<List<Skill>> = _skills.asStateFlow()
+
+    /** Last MCP browse session id, reused for the next tool call. */
+    private var mcpSessionId: String? = null
+
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
@@ -104,12 +128,16 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     private var catalogLoading = false
     private var catalogStale = true
 
+    /** The conversations list is mirrored at most this often while streaming. */
+    private var lastConversationSyncAt = 0L
+
     /** Unsent text survives switching chats during this session. */
     private val drafts = mutableMapOf<String, String>()
 
     init {
         _responseSerif.value = prefs.getBoolean(PREF_RESPONSE_SERIF, true)
-        _userName.value = prefs.getString(PREF_USER_NAME, "") ?: ""
+_userName.value = prefs.getString(PREF_USER_NAME, "") ?: ""
+        _systemPrompt.value = prefs.getString(PREF_SYSTEM_PROMPT, null) ?: DEFAULT_SYSTEM_PROMPT
         val savedProvider = Provider.fromId(prefs.getString(PREF_PROVIDER, null))
         _provider.value = savedProvider
         _apiKey.value = savedKey(savedProvider)
@@ -121,6 +149,8 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         loadProjects()
         loadSessions()
         loadChats()
+        loadConnectors()
+        loadSkills()
         refreshModels()
     }
 
@@ -142,6 +172,8 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
             _activeId.value = convo.id
             _activeProjectId.value = convo.projectId
             _messages.value = convo.messages
+            _activeSessionId.value =
+                _sessions.value.firstOrNull { it.conversationId == convo.id }?.id
         }
     }
 
@@ -174,9 +206,187 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private fun loadSkills() {
+        _skills.value = SkillStore.load(skillsFile)
+    }
+
+    private fun loadConnectors() {
+        val githubLogin = prefs.getString(PREF_CONNECTOR_GITHUB_LOGIN, null)
+        if (!githubLogin.isNullOrBlank()) {
+            _connectors.value = _connectors.value + (ConnectorId.GitHub to githubLogin)
+        }
+        val driveUser = prefs.getString(PREF_CONNECTOR_DRIVE_USER, null)
+        if (!driveUser.isNullOrBlank()) {
+            _connectors.value = _connectors.value + (ConnectorId.GoogleDrive to driveUser)
+        }
+        val mcpName = prefs.getString(PREF_CONNECTOR_MCP_NAME, null)
+        if (!mcpName.isNullOrBlank()) {
+            _connectors.value = _connectors.value + (ConnectorId.Mcp to mcpName)
+        }
+    }
+
+    // ---------- connectors ----------
+
+    /** Verifies a PAT against GitHub and stores it; throws [ConnectorException]. */
+    suspend fun connectGitHub(pat: String): String {
+        val login = Connectors.githubLogin(pat.trim())
+        prefs.edit()
+            .putString(PREF_CONNECTOR_GITHUB, pat.trim())
+            .putString(PREF_CONNECTOR_GITHUB_LOGIN, login)
+            .apply()
+        _connectors.value = _connectors.value + (ConnectorId.GitHub to login)
+        return login
+    }
+
+    /** Verifies a Drive OAuth access token and stores it; throws [ConnectorException]. */
+    suspend fun connectGoogleDrive(token: String): String {
+        val user = Connectors.driveUser(token.trim())
+        prefs.edit()
+            .putString(PREF_CONNECTOR_DRIVE, token.trim())
+            .putString(PREF_CONNECTOR_DRIVE_USER, user)
+            .apply()
+        _connectors.value = _connectors.value + (ConnectorId.GoogleDrive to user)
+        return user
+    }
+
+    /** Handshakes with an MCP server, stores the endpoint, and returns its name. */
+    suspend fun connectMcp(url: String, token: String, name: String): String {
+        val cleanUrl = url.trim()
+        if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
+            throw com.claudeskin.app.data.ConnectorException("The MCP server URL must start with http:// or https://.")
+        }
+        val (session, tools) = Mcp.listTools(cleanUrl, token.trim())
+        mcpSessionId = session.id
+        val serverName = name.trim().ifBlank { session.serverName }
+        prefs.edit()
+            .putString(PREF_CONNECTOR_MCP_URL, cleanUrl)
+            .putString(PREF_CONNECTOR_MCP_TOKEN, token.trim())
+            .putString(PREF_CONNECTOR_MCP_NAME, serverName)
+            .apply()
+        _connectors.value = _connectors.value + (ConnectorId.Mcp to "$serverName · ${tools.size} tools")
+        return serverName
+    }
+
+    fun disconnectConnector(id: ConnectorId) {
+        val (tokenKey, userKey) = when (id) {
+            ConnectorId.GitHub -> PREF_CONNECTOR_GITHUB to PREF_CONNECTOR_GITHUB_LOGIN
+            ConnectorId.GoogleDrive -> PREF_CONNECTOR_DRIVE to PREF_CONNECTOR_DRIVE_USER
+            ConnectorId.Mcp -> PREF_CONNECTOR_MCP_TOKEN to PREF_CONNECTOR_MCP_NAME
+        }
+        prefs.edit().remove(tokenKey).remove(userKey).apply()
+        if (id == ConnectorId.Mcp) {
+            prefs.edit().remove(PREF_CONNECTOR_MCP_URL).apply()
+            mcpSessionId = null
+        }
+        _connectors.value = _connectors.value - id
+    }
+
+    private fun connectorCredential(id: ConnectorId): String {
+        val key = when (id) {
+            ConnectorId.GitHub -> PREF_CONNECTOR_GITHUB
+            ConnectorId.GoogleDrive -> PREF_CONNECTOR_DRIVE
+            ConnectorId.Mcp -> PREF_CONNECTOR_MCP_TOKEN
+        }
+        return prefs.getString(key, null).orEmpty().ifBlank {
+            throw com.claudeskin.app.data.ConnectorException("${id.label} isn't connected.")
+        }
+    }
+
+    /** Fresh MCP browse: re-initializes and returns (session id, tools). */
+    suspend fun mcpTools(): Pair<String?, List<McpTool>> {
+        val url = prefs.getString(PREF_CONNECTOR_MCP_URL, null).orEmpty().ifBlank {
+            throw com.claudeskin.app.data.ConnectorException("Custom MCP isn't connected.")
+        }
+        val (session, tools) = Mcp.listTools(url, connectorCredential(ConnectorId.Mcp))
+        mcpSessionId = session.id
+        return session.id to tools
+    }
+
+    suspend fun mcpCall(sessionId: String?, tool: McpTool, argumentsJson: String): String {
+        val url = prefs.getString(PREF_CONNECTOR_MCP_URL, null).orEmpty().ifBlank {
+            throw com.claudeskin.app.data.ConnectorException("Custom MCP isn't connected.")
+        }
+        val arguments = try {
+            org.json.JSONObject(argumentsJson.trim().ifBlank { "{}" })
+        } catch (_: Exception) {
+            throw com.claudeskin.app.data.ConnectorException("That isn't valid JSON for ${tool.name}.")
+        }
+        val result = Mcp.callTool(
+            url = url,
+            bearer = connectorCredential(ConnectorId.Mcp),
+            sessionId = sessionId ?: mcpSessionId,
+            tool = tool,
+            arguments = arguments,
+        )
+        mcpSessionId = sessionId ?: mcpSessionId
+        return result
+    }
+
+    suspend fun githubRepos(): List<ConnectorRepo> =
+        Connectors.githubRepos(connectorCredential(ConnectorId.GitHub))
+
+    suspend fun githubTree(repo: String, branch: String): List<String> =
+        Connectors.githubTree(connectorCredential(ConnectorId.GitHub), repo, branch)
+
+    suspend fun githubFile(repo: String, path: String, branch: String): String? =
+        Connectors.githubFile(connectorCredential(ConnectorId.GitHub), repo, path, branch)
+
+    suspend fun driveFiles(): List<ConnectorEntry> =
+        Connectors.driveFiles(connectorCredential(ConnectorId.GoogleDrive))
+
+    suspend fun driveFile(entry: ConnectorEntry): String =
+        Connectors.driveFile(connectorCredential(ConnectorId.GoogleDrive), entry)
+
+    // ---------- skills ----------
+
+    fun addSkill(name: String, instructions: String): Skill? {
+        val cleanName = name.trim()
+        val cleanBody = instructions.trim()
+        if (cleanName.isBlank() || cleanBody.isBlank()) return null
+        val skill = Skill(
+            id = UUID.randomUUID().toString(),
+            name = cleanName,
+            instructions = cleanBody,
+        )
+        _skills.value = _skills.value + skill
+        SkillStore.save(skillsFile, _skills.value)
+        return skill
+    }
+
+    fun renameSkill(id: String, name: String, instructions: String) {
+        _skills.value = _skills.value.map { skill ->
+            if (skill.id == id) {
+                skill.copy(
+                    name = name.trim().ifBlank { skill.name },
+                    instructions = instructions.trim().ifBlank { skill.instructions },
+                    updatedAt = System.currentTimeMillis(),
+                )
+            } else {
+                skill
+            }
+        }
+        SkillStore.save(skillsFile, _skills.value)
+    }
+
+    fun deleteSkill(id: String) {
+        _skills.value = _skills.value.filterNot { it.id == id }
+        SkillStore.save(skillsFile, _skills.value)
+    }
+
+    fun toggleSkill(id: String) {
+        _skills.value = _skills.value.map { skill ->
+            if (skill.id == id) {
+                skill.copy(enabled = !skill.enabled, updatedAt = System.currentTimeMillis())
+            } else {
+                skill
+            }
+        }
+        SkillStore.save(skillsFile, _skills.value)
+    }
+
     // ---------- code sessions ----------
 
-    fun createSession(title: String, repo: String, branch: String): CodeSession? {
+    fun createSession(title: String, repo: String, branch: String, instructions: String): CodeSession? {
         val name = title.trim()
         if (name.isBlank()) return null
         val session = CodeSession(
@@ -184,6 +394,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
             title = name,
             repo = repo.trim(),
             branch = branch.trim().ifBlank { "main" },
+            instructions = instructions.trim().ifBlank { null },
         )
         _sessions.update { listOf(session) + it }
         saveSessions()
@@ -207,18 +418,30 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         saveSessions()
     }
 
-    /** Opens the session's chat, creating one seeded with its context when needed. */
+    fun editInstructions(id: String, text: String) {
+        _sessions.update { list ->
+            list.map {
+                if (it.id == id) {
+                    it.copy(instructions = text.trim().ifBlank { null }, updatedAt = System.currentTimeMillis())
+                } else {
+                    it
+                }
+            }
+        }
+        saveSessions()
+    }
+
+    /** Opens the session's chat, creating one linked to the session when needed. */
     fun openSession(id: String) {
         val session = _sessions.value.firstOrNull { it.id == id } ?: return
-        _activeSessionId.value = id
-        val convoId = session.conversationId
-        val convo = convoId?.let { cid -> _conversations.value.firstOrNull { it.id == cid } }
+        val convo = session.conversationId
+            ?.let { cid -> _conversations.value.firstOrNull { it.id == cid } }
         if (convo != null) {
             selectChat(convo.id)
         } else {
             newChat()
-            _input.value = sessionPreamble(session)
         }
+        _activeSessionId.value = id
     }
 
     fun leaveSession() {
@@ -260,6 +483,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         if (generating.value) stopGenerating()
         _activeId.value = null
         _activeProjectId.value = projectId
+        _activeSessionId.value = null
         _messages.value = emptyList()
         _input.value = drafts[draftKey()] ?: ""
     }
@@ -270,6 +494,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         val convo = _conversations.value.firstOrNull { it.id == convoId } ?: return
         _activeId.value = convoId
         _activeProjectId.value = convo.projectId
+        _activeSessionId.value = _sessions.value.firstOrNull { it.conversationId == convoId }?.id
         _messages.value = convo.messages
         _input.value = drafts[draftKey()] ?: ""
     }
@@ -404,6 +629,18 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         refreshModels()
     }
 
+    fun setSystemPrompt(text: String) {
+        val clean = text.trim()
+        if (clean == _systemPrompt.value) return
+        _systemPrompt.value = clean
+        prefs.edit().putString(PREF_SYSTEM_PROMPT, clean).apply()
+    }
+
+    fun resetSystemPrompt() {
+        _systemPrompt.value = DEFAULT_SYSTEM_PROMPT
+        prefs.edit().putString(PREF_SYSTEM_PROMPT, DEFAULT_SYSTEM_PROMPT).apply()
+    }
+
     fun setEffort(effort: Effort) {
         _effort.value = effort
         prefs.edit().putString(PREF_EFFORT, effort.name).apply()
@@ -513,6 +750,11 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
         }
         if (provider == Provider.Custom && _baseUrl.value.isBlank()) {
             _models.value = emptyList()
+            return
+        }
+        if (!provider.hasModelCatalog) {
+            _models.value = emptyList()
+            catalogStale = false
             return
         }
         if (catalogLoading) return
@@ -697,11 +939,19 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
                 return@launch
             }
             if (generationId != assistantMsg.id) return@launch
+            val systemTurns = buildList {
+                if (_systemPrompt.value.isNotBlank()) add(ChatTurn("system", _systemPrompt.value))
+                SkillStore.promptFor(_skills.value)?.let { add(ChatTurn("system", it)) }
+                _sessions.value.firstOrNull { it.id == _activeSessionId.value }?.let {
+                    add(ChatTurn("system", sessionSystemPrompt(it)))
+                }
+            }
+            val payload = if (systemTurns.isEmpty()) turns else systemTurns + turns
 
             activeCall = OpenRouter.streamChat(
                 _apiKey.value,
                 modelId,
-                turns,
+                payload,
                 effort = _effort.value.name.lowercase(),
                 provider = _provider.value,
                 baseUrl = _baseUrl.value,
@@ -713,7 +963,14 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
                                 if (it.id == assistantMsg.id) it.copy(content = it.content + token) else it
                             }
                         }
-                        syncActiveConversation()
+                        // Mirroring every token into the conversations list
+                        // recomposes the whole shell; the chat screen reads
+                        // _messages, so a throttled mirror is enough.
+                        val now = System.currentTimeMillis()
+                        if (now - lastConversationSyncAt >= CONVERSATION_SYNC_INTERVAL_MS) {
+                            lastConversationSyncAt = now
+                            syncActiveConversation()
+                        }
                     }
 
                     override fun onComplete() {
@@ -753,6 +1010,7 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
             generationId = null
             activeCall = null
             _generating.value = false
+            lastConversationSyncAt = 0L
         }
     }
 
@@ -843,12 +1101,29 @@ class ClaudeViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     companion object {
+        /**
+         * The model is called Claude, and nothing more — no identity claims.
+         * Editable in Settings.
+         */
+        const val DEFAULT_SYSTEM_PROMPT = "Your name is Claude."
+
         const val PREFS_NAME = "claudeskin_prefs"
         const val PREF_PROVIDER = "provider_id"
+        const val PREF_CONNECTOR_GITHUB = "connector_github_pat"
+        const val PREF_CONNECTOR_GITHUB_LOGIN = "connector_github_login"
+        const val PREF_CONNECTOR_DRIVE = "connector_drive_token"
+        const val PREF_CONNECTOR_DRIVE_USER = "connector_drive_user"
+        const val PREF_CONNECTOR_MCP_URL = "connector_mcp_url"
+        const val PREF_CONNECTOR_MCP_TOKEN = "connector_mcp_token"
+        const val PREF_CONNECTOR_MCP_NAME = "connector_mcp_name"
         const val PREF_API_KEY = "openrouter_api_key"
         const val PREF_USER_NAME = "user_name"
         const val PREF_MODEL = "openrouter_model"
         const val PREF_EFFORT = "reasoning_effort"
         const val PREF_RESPONSE_SERIF = "response_serif"
+        const val PREF_SYSTEM_PROMPT = "system_prompt"
+
+        /** Streaming replies mirror into the conversations list at most this fast. */
+        const val CONVERSATION_SYNC_INTERVAL_MS = 400L
     }
 }

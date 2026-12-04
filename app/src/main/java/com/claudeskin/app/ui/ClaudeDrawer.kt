@@ -32,14 +32,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.ArtTrack
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Code
-import androidx.compose.material.icons.outlined.Extension
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.People
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -80,18 +78,13 @@ import java.util.Calendar
 fun ClaudeDrawer(
     open: Boolean,
     conversations: List<Conversation>,
-    projects: List<Project>,
     activeId: String?,
     onNewChat: () -> Unit,
     onSelectChat: (String) -> Unit,
     onClose: () -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenProjects: () -> Unit,
-    onOpenCode: () -> Unit,
-    onOpenArtifacts: () -> Unit,
     onRenameChat: (String, String) -> Unit,
     onDeleteChat: (String) -> Unit,
-    onUnavailable: (String) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<Conversation?>(null) }
@@ -143,63 +136,6 @@ fun ClaudeDrawer(
                     onClick = onClose,
                 )
 
-                ClaudeDrawerItem(
-                    icon = Icons.Outlined.FolderOpen,
-                    label = "Projects",
-                    badge = projects.size.takeIf { it > 0 }?.toString(),
-                    onClick = {
-                        onClose()
-                        onOpenProjects()
-                    },
-                )
-                ClaudeDrawerItem(
-                    icon = Icons.Outlined.Code,
-                    label = "Code",
-                    onClick = {
-                        onClose()
-                        onOpenCode()
-                    },
-                )
-                ClaudeDrawerItem(
-                    icon = Icons.Outlined.ArtTrack,
-                    label = "Artifacts",
-                    onClick = {
-                        onClose()
-                        onOpenArtifacts()
-                    },
-                )
-                ClaudeDrawerItem(
-                    icon = Icons.Outlined.Send,
-                    label = "Dispatch",
-                    onClick = {
-                        onClose()
-                        onUnavailable("Dispatch needs Anthropic's cloud tasks — not available in a local skin.")
-                    },
-                )
-                ClaudeDrawerItem(
-                    icon = Icons.Outlined.People,
-                    label = "Cowork",
-                    onClick = {
-                        onClose()
-                        onUnavailable("Cowork needs an Anthropic workspace — not available in a local skin.")
-                    },
-                )
-                ClaudeDrawerItem(
-                    icon = Icons.Outlined.AutoAwesome,
-                    label = "Skills",
-                    onClick = {
-                        onClose()
-                        onUnavailable("Skills are Anthropic-account content — not available in a local skin.")
-                    },
-                )
-                ClaudeDrawerItem(
-                    icon = Icons.Outlined.Extension,
-                    label = "Connectors",
-                    onClick = {
-                        onClose()
-                        onUnavailable("Connectors link third-party accounts to Anthropic — not available in a local skin.")
-                    },
-                )
 
                 Text(
                     text = "Recents",

@@ -6,7 +6,7 @@ import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
@@ -250,7 +250,7 @@ object OpenRouter {
 
         val request = Request.Builder()
             .url(baseUrl + "/chat/completions")
-            .post(RequestBody.create("application/json; charset=utf-8".toMediaType(), bodyString))
+            .post(bodyString.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .apply {
                 if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey")
                 if (provider.isOpenRouter) {
@@ -291,7 +291,7 @@ object OpenRouter {
         val bodyString = buildAnthropicBody(model, turns, stream = true).toString()
         val request = Request.Builder()
             .url("$baseUrl/messages")
-            .post(RequestBody.create("application/json; charset=utf-8".toMediaType(), bodyString))
+            .post(bodyString.toRequestBody("application/json; charset=utf-8".toMediaType()))
             .apply {
                 if (apiKey.isNotBlank()) {
                     header("x-api-key", apiKey)

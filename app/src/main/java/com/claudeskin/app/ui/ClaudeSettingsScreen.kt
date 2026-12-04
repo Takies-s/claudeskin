@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,7 +24,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -35,12 +36,14 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -77,10 +80,20 @@ fun ClaudeSettingsScreen(
     onBack: () -> Unit,
     responseSerif: Boolean = true,
     onResponseFontChange: (Boolean) -> Unit = {},
+    systemPrompt: String = "",
+    onSystemPromptChange: (String) -> Unit = {},
+    onSystemPromptReset: () -> Unit = {},
 ) {
     val selectedModel = models.firstOrNull { it.id == selectedModelId }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val versionName = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull().orEmpty()
+    }
     var draft by remember { mutableStateOf(apiKey) }
     var urlDraft by remember { mutableStateOf(baseUrl) }
+    var promptDraft by remember { mutableStateOf(systemPrompt) }
     var revealed by remember { mutableStateOf(false) }
     var savedAt by remember { mutableLongStateOf(0L) }
 
@@ -89,6 +102,9 @@ fun ClaudeSettingsScreen(
     }
     LaunchedEffect(baseUrl) {
         if (baseUrl != urlDraft) urlDraft = baseUrl
+    }
+    LaunchedEffect(systemPrompt) {
+        if (systemPrompt != promptDraft) promptDraft = systemPrompt
     }
 
     fun save() {
@@ -125,7 +141,7 @@ fun ClaudeSettingsScreen(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.ArrowBack,
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
                         tint = ClaudeDark,
                         modifier = Modifier.size(19.dp),
@@ -183,6 +199,66 @@ fun ClaudeSettingsScreen(
             color = ClaudeMuted,
             modifier = Modifier.padding(top = 6.dp, bottom = 14.dp),
         )
+
+        Text(
+            text = "System prompt",
+            style = MaterialTheme.typography.titleMedium,
+            color = ClaudeDark,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color.White,
+            border = BorderStroke(1.dp, ClaudeOutline),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            BasicTextField(
+                value = promptDraft,
+                onValueChange = { promptDraft = it },
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = ClaudeDark),
+                cursorBrush = SolidColor(ClaudeOrange),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 72.dp)
+                    .padding(12.dp),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Sent with every message. Code sessions add their own on top.",
+                style = MaterialTheme.typography.labelSmall,
+                color = ClaudeMuted,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = "Reset",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (promptDraft.trim() != ClaudeViewModel.DEFAULT_SYSTEM_PROMPT) ClaudeOrange else ClaudeMuted,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable {
+                        promptDraft = ClaudeViewModel.DEFAULT_SYSTEM_PROMPT
+                        onSystemPromptReset()
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+            Text(
+                text = "Save",
+                style = MaterialTheme.typography.labelLarge,
+                color = if (promptDraft.trim() != systemPrompt) ClaudeOrange else ClaudeMuted,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable {
+                        onSystemPromptChange(promptDraft.trim())
+                        savedAt = System.currentTimeMillis()
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
 
         Text(
             text = "Provider",
@@ -275,8 +351,7 @@ fun ClaudeSettingsScreen(
         Spacer(modifier = Modifier.size(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = provider.keyUrl.ifBlank { "No key required" }
-                    .let { if (provider.keyUrl.isBlank()) it else "Create a key at ${provider.keyUrl}" },
+                text = if (provider.requiresKey) "Create a key at ${provider.keyUrl}" else "No key required",
                 style = MaterialTheme.typography.labelSmall,
                 color = ClaudeMuted,
                 modifier = Modifier.weight(1f),
@@ -493,7 +568,7 @@ fun ClaudeSettingsScreen(
                 )
                 Spacer(modifier = Modifier.size(4.dp))
                 Text(
-                    text = "ClaudeSkin 1.6 — a Compose rebuild of Claude's mobile skin. Chats, images, voice input, projects, artifacts and code sessions live on this device; replies stream from whichever provider and model you choose, with your own key.",
+                    text = "ClaudeSkin ${versionName.ifBlank { "1.8" }} — a Compose rebuild of Claude's mobile skin. Chats, images, voice input, projects, artifacts and code sessions live on this device; replies stream from whichever provider and model you choose, with your own key.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = ClaudeMuted,
                 )

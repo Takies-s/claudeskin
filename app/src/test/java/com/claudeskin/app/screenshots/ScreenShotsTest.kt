@@ -191,18 +191,13 @@ class ScreenShotsTest {
                 ClaudeDrawer(
                     open = true,
                     conversations = conversations,
-                    projects = listOf(Project("p1", "Onboarding revamp")),
                     activeId = "c1",
                     onNewChat = {},
                     onSelectChat = {},
                     onClose = {},
                     onOpenSettings = {},
-                    onOpenProjects = {},
-                    onOpenCode = {},
-                    onOpenArtifacts = {},
                     onRenameChat = { _, _ -> },
                     onDeleteChat = {},
-                    onUnavailable = {},
                 )
             }
         }
@@ -385,10 +380,11 @@ class ScreenShotsTest {
                         ),
                     ),
                     conversations = conversations,
-                    onCreateSession = { _, _, _ -> },
+                    onCreateSession = { _, _, _, _ -> },
                     onOpenSession = {},
                     onRenameSession = { _, _ -> },
                     onDeleteSession = {},
+                    onEditInstructions = { _, _ -> },
                     onOpenChat = {},
                 )
             }
@@ -411,6 +407,8 @@ class ScreenShotsTest {
                         onPhotos = {},
                         onFiles = {},
                         onProjects = {},
+                        onConnectors = {},
+                        onSkills = {},
                         onModel = {},
                         onUnavailable = {},
                     )
@@ -496,7 +494,7 @@ class ScreenShotsTest {
             check(b.left >= 0f && b.right <= root.width) { "tab overflows horizontally: $b" }
             check(b.bottom <= root.height) { "tab overflows vertically: $b" }
         }
-        val composer = rule.onNodeWithText("Chat with Claude").fetchSemanticsNode().boundsInRoot
+        val composer = rule.onNodeWithText("Reply to Claude").fetchSemanticsNode().boundsInRoot
         println("COMPOSER ${composer.left.toInt()},${composer.top.toInt()},${composer.right.toInt()},${composer.bottom.toInt()}")
         check(composer.bottom <= tabs.first().top) { "composer overlaps the tab bar" }
     }
