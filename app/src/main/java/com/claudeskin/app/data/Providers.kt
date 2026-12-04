@@ -264,7 +264,14 @@ data class ProviderModel(
     val supportsImages: Boolean = false,
     val promptPerMillion: Double? = null,
     val completionPerMillion: Double? = null,
+    /** OpenRouter reasoning effort levels this model accepts, e.g. ["max","high","medium","low"]. */
+    val supportedEfforts: List<String> = emptyList(),
+    /** The provider's default effort, e.g. "high". */
+    val defaultEffort: String? = null,
 ) {
+    /** True for models that advertise the deepest "max" effort level. */
+    val supportsMaxEffort: Boolean
+        get() = supportedEfforts.any { it.equals("max", ignoreCase = true) }
     /** "$3 / $15 per M" or null when the provider doesn't publish prices. */
     val priceLabel: String?
         get() {

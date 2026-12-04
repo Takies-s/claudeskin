@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
@@ -83,8 +84,12 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import com.claudeskin.app.theme.ClaudeSerif
 import com.claudeskin.app.theme.ClaudeMono
 import androidx.compose.ui.text.font.FontWeight
@@ -103,6 +108,7 @@ import com.claudeskin.app.theme.ClaudeCream
 import com.claudeskin.app.theme.ClaudeDark
 import com.claudeskin.app.theme.ClaudeMuted
 import com.claudeskin.app.theme.ClaudeOrange
+import com.claudeskin.app.theme.ClaudePrimaryContainer
 import com.claudeskin.app.theme.ClaudeOutline
 import com.claudeskin.app.theme.ClaudeSurfaceVariant
 import com.claudeskin.app.theme.assistantTextStyle
@@ -128,6 +134,10 @@ fun ClaudeChatScreen(
     needsApiKey: Boolean,
     onOpenSettings: () -> Unit,
     onNotice: (String) -> Unit,
+    onUseMaxEffort: () -> Unit = {},
+    onDismissMaxNudge: () -> Unit = {},
+    maxNudgeVisible: Boolean = false,
+    maxNudgeModelName: String? = null,
     onOpenPlus: () -> Unit,
     onRemoveAttachment: (String) -> Unit,
     onModelLongPress: () -> Unit = {},
@@ -335,6 +345,13 @@ modelName = listOfNotNull(
                     )
                 }
             }
+
+            ClaudeMaxNudge(
+                visible = maxNudgeVisible,
+                modelName = maxNudgeModelName.orEmpty(),
+                onUseMax = onUseMaxEffort,
+                onDismiss = onDismissMaxNudge,
+            )
 
             ClaudeComposer(
                 value = input,
@@ -744,6 +761,78 @@ fun TypingIndicator() {
     }
 }
 
+/**
+ * The "shout out": when the selected model can think at Max but the user is on
+ * its default, nudge them to switch. Dismissible per model.
+ */
+@Composable
+private fun ClaudeMaxNudge(
+    visible: Boolean,
+    modelName: String,
+    onUseMax: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (!visible) return
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = ClaudePrimaryContainer,
+        border = BorderStroke(1.dp, ClaudeOrange.copy(alpha = 0.35f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp)
+            .padding(bottom = 6.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Bolt,
+                contentDescription = null,
+                tint = ClaudeOrange,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(modifier = Modifier.size(8.dp))
+            Text(
+                text = if (modelName.isBlank()) {
+                    "Max thinking is available for this model"
+                } else {
+                    "Max thinking is available for $modelName"
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = ClaudeDark,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.size(8.dp))
+            Surface(
+                shape = CircleShape,
+                color = ClaudeDark,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClick = onUseMax),
+            ) {
+                Text(
+                    text = "Use Max",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+            Spacer(modifier = Modifier.size(4.dp))
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = "Dismiss",
+                tint = ClaudeMuted,
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onDismiss)
+                    .padding(6.dp),
+            )
+        }
+    }
+}
+
 @Composable
 private fun ErrorReply(
     message: ChatMessage,
@@ -1047,13 +1136,9 @@ activeSession: String? = null,
                             Text(
                                 text = when {
                                     attachments.isNotEmpty() -> "Add a message"
-<<<<<<< HEAD
+                                    replying -> "Reply to Claude"
                                     !activeProjectName.isNullOrBlank() -> "Chat with Claude in $activeProjectName…"
                                     else -> "Chat with Claude…"
-=======
-                                    replying -> "Reply to Claude"
-                                    else -> "Chat with Claude"
->>>>>>> origin/vibe/v1.8-fidelity-and-fixes-6cba97
                                 },
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = ClaudeMuted,

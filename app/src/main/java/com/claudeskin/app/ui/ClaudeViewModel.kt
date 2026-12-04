@@ -646,6 +646,19 @@ _userName.value = prefs.getString(PREF_USER_NAME, "") ?: ""
         prefs.edit().putString(PREF_EFFORT, effort.name).apply()
     }
 
+    /** Models the user has told us not to nag about Max thinking again. */
+    private val _maxNudgeDismissed = MutableStateFlow<Set<String>>(emptySet())
+    val maxNudgeDismissed: StateFlow<Set<String>> = _maxNudgeDismissed.asStateFlow()
+
+    fun dismissMaxNudge(modelId: String) {
+        _maxNudgeDismissed.update { it + modelId }
+    }
+
+    /** Switch the current model to the deepest thinking level. */
+    fun useMaxEffort() {
+        setEffort(Effort.Max)
+    }
+
     fun setSelectedModel(modelId: String) {
         _selectedModelId.value = modelId
         prefs.edit().putString(modelPref(_provider.value), modelId).apply()

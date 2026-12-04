@@ -246,6 +246,8 @@ class ScreenShotsTest {
                 ClaudeSettingsScreen(
                     provider = Provider.OpenRouter,
                     apiKey = "sk-or-v1-abcdef0123456789",
+                    userName = "Trevor",
+                    onUserNameChange = {},
                     baseUrl = "",
                     onProviderChange = {},
                     onApiKeyChange = {},
@@ -268,6 +270,8 @@ class ScreenShotsTest {
                 ClaudeSettingsScreen(
                     provider = Provider.Ollama,
                     apiKey = "",
+                    userName = "Trevor",
+                    onUserNameChange = {},
                     baseUrl = "http://192.168.1.10:11434/v1",
                     onProviderChange = {},
                     onApiKeyChange = {},

@@ -110,6 +110,7 @@ fun ClaudeApp() {
     val responseSerif by viewModel.responseSerif.collectAsState()
     val error by viewModel.error.collectAsState()
     val effort by viewModel.effort.collectAsState()
+    val maxNudgeDismissed by viewModel.maxNudgeDismissed.collectAsState()
     val sessions by viewModel.sessions.collectAsState()
     val activeSessionId by viewModel.activeSessionId.collectAsState()
     val connectors by viewModel.connectors.collectAsState()
@@ -363,6 +364,19 @@ fun ClaudeApp() {
                             onRemoveAttachment = { viewModel.removeAttachment(it) },
                             activeProjectName = projects.firstOrNull { it.id == activeProjectId }?.name,
                             greetingName = userName,
+                            onUseMaxEffort = {
+                                viewModel.useMaxEffort()
+                                notice("Max thinking on for ${selectedModel?.name ?: "this model"}.")
+                            },
+                            onDismissMaxNudge = {
+                                selectedModel?.let { viewModel.dismissMaxNudge(it.id) }
+                            },
+                            maxNudgeVisible = selectedModel?.supportsMaxEffort == true &&
+                                effort != Effort.Max &&
+                                selectedModel?.id !in maxNudgeDismissed,
+                            maxNudgeModelName = selectedModel
+                                ?.name
+                                ?.substringAfter(": ", selectedModel.name),
                             onModelLongPress = { effortOpen = true },
                             activeSession = sessions.firstOrNull { it.id == activeSessionId }
                                 ?.let { session ->
@@ -520,6 +534,7 @@ fun ClaudeApp() {
                 effortOpen = false
                 notice("Effort set to ${option.label.lowercase()}.")
             },
+            supportedEfforts = selectedModel?.supportedEfforts ?: emptyList(),
             onDismiss = { effortOpen = false },
         )
     }

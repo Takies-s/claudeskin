@@ -32,6 +32,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +83,16 @@ enum class Effort(val label: String, val hint: String) {
     Low("Low", "Fastest replies"),
     Medium("Medium", "Balanced"),
     High("High", "Think longer"),
+    Max("Max", "Deepest thinking"),
+    ;
+
+    /** The value OpenRouter expects for `reasoning.effort`. */
+    val apiValue: String get() = name.lowercase()
+
+    companion object {
+        /** The app's default effort, matching the reference app's picker. */
+        val Default = High
+    }
 }
 
 /**
@@ -258,14 +269,28 @@ fun ClaudeEffortSheet(
     effort: Effort,
     onSelect: (Effort) -> Unit,
     onDismiss: () -> Unit,
+    supportedEfforts: List<String> = emptyList(),
 ) {
     ClaudeBottomSheet(onDismiss = onDismiss) {
-        EffortSheetContent(effort = effort, onSelect = onSelect)
+        EffortSheetContent(effort = effort, onSelect = onSelect, supportedEfforts = supportedEfforts)
     }
 }
 
 @Composable
-fun EffortSheetContent(effort: Effort, onSelect: (Effort) -> Unit) {
+fun EffortSheetContent(
+    effort: Effort,
+    onSelect: (Effort) -> Unit,
+    supportedEfforts: List<String> = emptyList(),
+) {
+    val options = remember(supportedEfforts) {
+        if (supportedEfforts.isEmpty()) {
+            Effort.entries
+        } else {
+            Effort.entries.filter { option ->
+                supportedEfforts.any { it.equals(option.apiValue, ignoreCase = true) }
+            }
+        }
+    }
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
@@ -298,7 +323,7 @@ fun EffortSheetContent(effort: Effort, onSelect: (Effort) -> Unit) {
                 .padding(horizontal = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Effort.entries.forEach { option ->
+            options.forEach { option ->
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = if (option == effort) ClaudePrimaryContainer else Color.White,

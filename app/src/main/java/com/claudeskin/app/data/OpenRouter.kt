@@ -515,6 +515,11 @@ object OpenRouter {
             val promptPrice = pricing?.optString("prompt")?.toDoubleOrNull()
             val completionPrice = pricing?.optString("completion")?.toDoubleOrNull()
             val perMillion = { value: Double? -> value?.times(1_000_000.0) }
+            val reasoningEfforts = { model: JSONObject ->
+                val efforts = model.optJSONObject("reasoning")?.optJSONArray("supported_efforts")
+                (0 until (efforts?.length() ?: 0))
+                    .mapNotNull { efforts!!.optString(it).takeIf { e -> e.isNotBlank() } }
+            }
             val contextLength = when {
                 m.has("context_length") -> m.optInt("context_length")
                 m.has("context_window") -> m.optInt("context_window")
@@ -531,6 +536,9 @@ object OpenRouter {
                     supportsImages = acceptsImages,
                     promptPerMillion = perMillion(promptPrice),
                     completionPerMillion = perMillion(completionPrice),
+                    supportedEfforts = reasoningEfforts(m),
+                    defaultEffort = m.optJSONObject("reasoning")?.optString("default_effort")
+                        ?.takeIf { it.isNotBlank() },
                 ),
             )
         }
